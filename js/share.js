@@ -1,0 +1,122 @@
+import { S, cat, placesOn, hasEntries, getPhoto, putPhoto, setDate, removePlace, dropPhotos, replaceAll, blank } from './store.js';
+import { isDate, safeUrl, norm, uid, PRE } from './util.js';
+
+const toData = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); });
+const fromData = s => {
+  const m = /^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(s || ''); if (!m) return null;
+  const bin = atob(m[2]), a = new Uint8Array(bin.length); for (let i = 0; i < a.length; i++) a[i] = bin.charCodeAt(i);
+  return new Blob([a], { type: m[1] });
+};
+const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
+
+/* ---------- تصدير الأماكن فقط: بلا تقييم أو ملاحظات أو صور شخصية أو مصاريف ---------- */
+export async function buildSchedule(dates, withCovers) {
+  const used = new Set(), days = [];
+  for (const date of dates) {
+    const places = [];
+    for (const p of placesOn(date)) {
+      used.add(p.cat);
+      const o = { id: p.id, name: p.name, cat: p.cat, url: p.url, info: p.info };
+      if (withCovers && p.cover) { const b = await getPhoto(p.cover.id); if (b) o.cover = { data: await toData(b), credit: p.cover.credit || '' }; }
+      places.push(o);
+    }
+    days.push({ date, title: S.days[date]?.title || '', places });
+  }
+  return { app: 'tatil', type: 'schedule', v: 1, trip: S.trip, cats: S.cats.filter(c => used.has(c.id)), days };
+}
+export const toCode = o => { const b = new TextEncoder().encode(JSON.stringify(o)); let s = ''; b.forEach(x => s += String.fromCharCode(x)); return 'TATIL1:' + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+
+export function readText(text) {
+  let o; const m = /TATIL1:([\w-]+)/.exec(text);
+  try {
+    if (m) { const bin = atob(m[1].replace(/-/g, '+').replace(/_/g, '/')); o = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)))); }
+    else o = JSON.parse(text);
+  } catch { throw Error('الملف أو النص غير مكتمل، أو ليس من tatil'); }
+  if (o?.app !== 'tatil') throw Error('هذا الملف ليس من تطبيق tatil');
+  if (o.v !== 1) throw Error('الملف من نسخة أحدث من التطبيق. حدّث التطبيق ثم أعد المحاولة');
+  if (o.type === 'backup') return o;
+  if (o.type !== 'schedule' || !Array.isArray(o.days)) throw Error('نوع الملف غير معروف');
+  return clean(o);
+}
+const cleanCat = c => ({ id: str(c?.id, 60) || uid(), name: str(c?.name, 40).trim() || 'أخرى', color: /^#[0-9a-f]{6}$/i.test(c?.color) ? c.color : '#53636f', icon: str(c?.icon, 20) || 'star', auto: !!c?.auto });
+function clean(o) {
+  const seen = new Set();
+  const days = o.days.filter(d => isDate(d?.date)).slice(0, 120).map(d => ({
+    date: d.date, title: str(d.title, 60),
+    places: (Array.isArray(d.places) ? d.places : []).slice(0, 200).map(p => ({
+      id: str(p?.id, 60) || uid(), name: str(p?.name, 120).trim(), cat: str(p?.cat, 60), url: safeUrl(p?.url), info: str(p?.info, 2000),
+      cover: p?.cover && fromData(p.cover.data) ? { blob: fromData(p.cover.data), credit: safeUrl(p.cover.credit) } : null,
+    })).filter(p => p.name && !seen.has(p.id) && seen.add(p.id)),
+  }));
+  if (!days.length) throw Error('لا توجد أيام في هذا الملف');
+  const t = o.trip;
+  return { type: 'schedule', trip: t && isDate(t.start) && isDate(t.end) && t.start <= t.end ? { start: t.start, end: t.end } : null, cats: (Array.isArray(o.cats) ? o.cats : []).slice(0, 60).map(cleanCat), days };
+}
+
+const findLocal = (inc, date) => S.places.find(p => p.id === inc.id) || S.places.find(p => p.date === date && norm(p.name) === norm(inc.name));
+
+/* ماذا سيتغير في يوم واحد قبل التطبيق */
+export function previewDay(day) {
+  const matched = new Set(); let added = 0, updated = 0;
+  for (const p of day.places) { const l = findLocal(p, day.date); if (l && !matched.has(l)) { matched.add(l); updated++; } else added++; }
+  const rest = placesOn(day.date).filter(p => !matched.has(p));
+  return { added, updated, removed: rest.filter(p => !hasEntries(p)), kept: rest.filter(hasEntries) };
+}
+
+export async function applySchedule(file, dates) {
+  const catMap = {};
+  const mapCat = id => {
+    if (catMap[id]) return catMap[id];
+    const inc = file.cats.find(c => c.id === id);
+    let l = S.cats.find(c => c.id === id) || (inc && S.cats.find(c => norm(c.name) === norm(inc.name)));
+    if (!l && inc) S.cats.push(l = inc);
+    return catMap[id] = (l || S.cats.find(c => c.id === 'other') || S.cats[0]).id;
+  };
+  const days = file.days.filter(d => dates.includes(d.date));
+  const incomingIds = new Set(days.flatMap(d => d.places.map(p => p.id)));
+  for (const day of days) {
+    const order = [];
+    for (const inc of day.places) {
+      let p = findLocal(inc, day.date);
+      if (p && order.includes(p)) p = null;
+      if (!p) { p = { id: inc.id, date: day.date, rating: null, notes: '', photos: [], cover: null }; S.places.push(p); }
+      else if (p.id !== inc.id) { for (const e of S.expenses) if (e.placeId === p.id) e.placeId = inc.id; p.id = inc.id; }
+      setDate(p, day.date);
+      Object.assign(p, { name: inc.name, cat: mapCat(inc.cat), url: inc.url, info: inc.info });
+      if (inc.cover) { const old = p.cover?.id; p.cover = { id: await putPhoto(inc.cover.blob), credit: inc.cover.credit }; await dropPhotos([old]); }
+      order.push(p);
+    }
+    const rest = placesOn(day.date).filter(p => !order.includes(p));
+    for (const p of rest) if (!hasEntries(p) && !incomingIds.has(p.id)) await removePlace(p);
+    const tail = placesOn(day.date).filter(p => !order.includes(p));
+    S.places = [...S.places.filter(p => p.date !== day.date), ...order, ...tail];
+    S.days[day.date] = { title: day.title };
+  }
+}
+
+/* ---------- نسخة احتياطية كاملة ---------- */
+export async function buildBackup() {
+  const parts = [`{"app":"tatil","type":"backup","v":1,"at":"${new Date().toISOString()}","state":${JSON.stringify({ ...S, weather: undefined })},"photos":[`];
+  const ids = S.places.flatMap(p => [...p.photos, p.cover?.id]).filter(Boolean); let first = true;
+  for (const id of ids) { const b = await getPhoto(id); if (!b) continue; parts.push((first ? '' : ',') + JSON.stringify([id, await toData(b)])); first = false; }
+  parts.push(']}');
+  return new Blob(parts, { type: 'application/json' });
+}
+export async function restoreBackup(o) {
+  const s = o.state, b = blank();
+  if (!s || !Array.isArray(s.places) || !Array.isArray(s.expenses) || !Array.isArray(s.cats) || !s.cats.length || !isDate(s.trip?.start) || !isDate(s.trip?.end)) throw Error('النسخة الاحتياطية غير مكتملة');
+  const photos = (o.photos || []).map(([id, d]) => [str(id, 60), fromData(d)]).filter(x => x[0] && x[1]);
+  const has = new Set(photos.map(x => x[0]));
+  const places = s.places.filter(p => p && isDate(p.date) && str(p.name, 120)).map(p => ({
+    id: str(p.id, 60), date: p.date, name: str(p.name, 120), cat: str(p.cat, 60), url: safeUrl(p.url), info: str(p.info, 2000), notes: str(p.notes, 20000),
+    rating: Number.isInteger(p.rating) && p.rating >= 1 && p.rating <= 10 ? p.rating : null, photos: (p.photos || []).filter(i => has.has(i)).slice(0, 5),
+    cover: p.cover && has.has(p.cover.id) ? { id: p.cover.id, credit: safeUrl(p.cover.credit) } : null, wiki: !!p.wiki,
+  }));
+  const ids = new Set(places.map(p => p.id)), okCur = c => ['TRY', 'USD', 'SAR'].includes(c);
+  const expenses = s.expenses.filter(e => e && Number.isFinite(e.amount) && okCur(e.cur) && (e.date === PRE || isDate(e.date))).map(e => ({
+    id: str(e.id, 60) || uid(), date: e.date, placeId: ids.has(e.placeId) ? e.placeId : null, title: str(e.title, 120), amount: e.amount, cur: e.cur, cat: str(e.cat, 60) || null }));
+  const days = {}; for (const [d, v] of Object.entries(s.days || {})) if (isDate(d)) days[d] = { title: str(v?.title, 60) };
+  const r = s.rates || {}, okR = r.TRY > 0 && r.SAR > 0;
+  await replaceAll({ ...b, trip: { start: s.trip.start, end: s.trip.end }, days, cats: s.cats.map(cleanCat), places, expenses,
+    rates: okR ? { USD: 1, TRY: +r.TRY, SAR: +r.SAR, at: str(r.at, 40), manual: !!r.manual } : b.rates, ui: { cur: okCur(s.ui?.cur) ? s.ui.cur : 'TRY', lastBackup: str(o.at, 40) } }, photos);
+}

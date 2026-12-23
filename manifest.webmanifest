@@ -1,0 +1,10 @@
+{
+  "id": "./", "name": "tatil", "short_name": "tatil", "description": "جدول الرحلة ومصاريفها، محفوظة على جهازك",
+  "lang": "ar", "dir": "rtl", "start_url": "./", "scope": "./", "display": "standalone", "orientation": "portrait",
+  "background_color": "#14357d", "theme_color": "#14357d",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
