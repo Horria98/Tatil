@@ -1,7 +1,7 @@
 import * as st from './store.js';
 import { S, save, cat, place, placesOn, placeExpenses, hasEntries, expenseCat, catUsed, getPhoto, putPhoto, dropPhotos } from './store.js';
 import { uid, esc, PRE, today, range, addDays, diffDays, weekday, dm, fullDate, parseAmount, CUR, num, money, convert, mapUrl, readMapPaste, safeUrl, isDate, iso } from './util.js';
-import { buildSchedule, toCode, readText, previewDay, applySchedule, buildBackup, restoreBackup } from './share.js';
+import { buildSchedule, toCode, readText, readList, looksLikeList, previewDay, applySchedule, buildBackup, restoreBackup } from './share.js';
 import { refreshRates, wikiSearch, takeWiki, autoCovers, loadWeather, findCity } from './net.js';
 import { ico, skyline, CAT_ICONS, COLORS } from './art.js';
 
@@ -345,8 +345,8 @@ async function shareSheet(dates, title) {
   $('#sc', d).onclick = async () => { try { await navigator.clipboard.writeText(code); toast('نُسخ النص، جاهز للصق في واتساب'); } catch { toast('تعذّر النسخ من هذا المتصفح'); } };
 }
 function importSheet() {
-  const d = sheet('استيراد', `<button class="btn main" id="if">${ico('down')}اختيار ملف</button><label>أو لصق النص المنسوخ<textarea id="it" dir="ltr" placeholder="TATIL1:..."></textarea></label><p class="err"></p><button class="btn" id="ig">متابعة بالنص</button>`);
-  const go = async t => { try { const o = readText(t); if (o.type === 'backup') return await askRestore(o, d); d.close(); previewImport(o); } catch (e) { $('.err', d).textContent = e.message || 'تعذّرت قراءة الملف'; } };
+  const d = sheet('استيراد', `<button class="btn main" id="if">${ico('down')}اختيار ملف</button><label>أو لصق نص<textarea id="it" dir="auto" style="min-height:190px" placeholder="اليوم 1 - إسطنبول&#10;Galata Kulesi | معلم | الرابط&#10;Mandabatmaz | كافيه | الرابط&#10;&#10;اليوم 2 - إسطنبول&#10;..."></textarea></label><p class="dim">إما قائمة بهذه الصيغة، والرابط فيها اختياري، أو نص يوم منسوخ من tatil.</p><p class="err"></p><button class="btn" id="ig">متابعة بالنص</button>`);
+  const go = async t => { try { const o = !/TATIL1:|^\s*\{/.test(t) && looksLikeList(t) ? readList(t) : readText(t); if (o.type === 'backup') return await askRestore(o, d); d.close(); previewImport(o); } catch (e) { $('.err', d).textContent = e.message || 'تعذّرت قراءة الملف'; } };
   $('#if', d).onclick = async () => { const [f] = await pickFiles(''); if (f) go(await f.text()); };
   $('#ig', d).onclick = () => go($('#it', d).value);
 }
@@ -357,10 +357,10 @@ async function askRestore(o, d) {
 function previewImport(o) {
   const fresh = !S.trip, r = fresh ? null : tripDays(), one = o.days.length === 1;
   const lines = o.days.map(x => {
-    const v = previewDay(x), out = !fresh && !r.includes(x.date), bits = [v.added && `جديد: ${v.added}`, v.updated && `يتحدث: ${v.updated}`].filter(Boolean);
+    const v = previewDay(x), out = !fresh && !r.includes(x.date), bits = [v.added && `جديد: ${v.added}${o.list ? ` (${v.names.map(n => `<bdi>${esc(n)}</bdi>`).join('، ')})` : ''}`, v.updated && `يتحدث: ${v.updated}`].filter(Boolean);
     return `<label class="dchk"><input type="checkbox" value="${x.date}" ${!out || one ? 'checked' : ''}><span><b>${fullDate(x.date)}</b>${x.title ? ` <bdi>${esc(x.title)}</bdi>` : ''}<br><span class="dim">${bits.join('، ') || 'بدون أماكن'}${out ? '<br>خارج أيام رحلتك، اختياره يمدد جدولك' : ''}${v.removed.length ? `<br>يُحذف من جدولك: ${v.removed.map(p => `<bdi>${esc(p.name)}</bdi>`).join('، ')}` : ''}${v.kept.length ? `<br>يبقى لأن فيه إدخالاتك: ${v.kept.map(p => `<bdi>${esc(p.name)}</bdi>`).join('، ')}` : ''}</span></span></label>`;
   }).join('');
-  const d = sheet('مراجعة قبل الاستيراد', `<p>تقييماتك وملاحظاتك وصورك ومصاريفك لا تتغير.</p><div>${lines}</div><p class="err"></p><button class="btn main" id="ok">استيراد الأيام المحددة</button>`);
+  const d = sheet('مراجعة قبل الاستيراد', `<p>تقييماتك وملاحظاتك وصورك ومصاريفك لا تتغير.</p>${o.noCat?.length ? `<p class="note">بدون تصنيف معروف، والجديد منها يدخل تحت «${esc((S.cats.find(c => c.id === 'other') || S.cats[0]).name)}»: ${o.noCat.map(n => `<bdi>${esc(n)}</bdi>`).join('، ')}</p>` : ''}<div>${lines}</div><p class="err"></p><button class="btn main" id="ok">استيراد الأيام المحددة</button>`);
   $('#ok', d).onclick = async () => {
     const ds = $$('input:checked', d).map(i => i.value).sort(); if (!ds.length) return $('.err', d).textContent = 'لم يُحدد أي يوم';
     const a = ds[0], b = ds.at(-1), partial = ds.length < o.days.length;

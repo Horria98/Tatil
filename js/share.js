@@ -1,5 +1,5 @@
 import { S, cat, placesOn, hasEntries, getPhoto, putPhoto, setDate, removePlace, dropPhotos, replaceAll, blank } from './store.js';
-import { isDate, safeUrl, norm, uid, PRE } from './util.js';
+import { isDate, safeUrl, norm, uid, PRE, addDays, readMapPaste } from './util.js';
 
 const toData = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); });
 const fromData = s => {
@@ -25,6 +25,45 @@ export async function buildSchedule(dates, withCovers) {
   return { app: 'tatil', type: 'schedule', v: 1, trip: S.trip, cats: S.cats.filter(c => used.has(c.id)), days };
 }
 export const toCode = o => { const b = new TextEncoder().encode(JSON.stringify(o)); let s = ''; b.forEach(x => s += String.fromCharCode(x)); return 'TATIL1:' + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+
+/* ---------- قائمة مكتوبة: «اليوم 1 - إسطنبول» ثم «الاسم | التصنيف | الرابط» ---------- */
+const ALIAS = { food: 'مطاعم restaurant restoran food', cafe: 'كافيهات كافي كوفي مقهى مقاهي قهوة cafe coffee kafe', hotel: 'فنادق اوتيل hotel otel', museum: 'متاحف museum müze', landmark: 'معالم مسجد جامع landmark', nature: 'حديقة منتزه nature park', shop: 'مول سوق shopping mall', other: 'اخرى other' };
+const key = s => norm(s).replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/^ال(?=.{3})/, '');
+function findCat(t) {
+  const k = key(t); if (!k) return null;
+  const own = S.cats.find(c => key(c.name) === k); if (own) return own.id;
+  const id = Object.keys(ALIAS).find(i => ALIAS[i].split(' ').some(w => key(w) === k)); return id && S.cats.some(c => c.id === id) ? id : null;
+}
+const DAY = /^(?:ال)?(?:يوم|day)\s*:?\s*(\d{1,2})(?!\d)\s*(?:[-–—:،,|(]+\s*(.*?)\)?)?\s*:?$/i;
+export const looksLikeList = t => digits(t).split(/\r?\n/).some(l => DAY.test(tidy(l)));
+const digits = t => String(t).replace(/[٠-٩]/g, c => c.charCodeAt(0) - 1632);
+const tidy = l => l.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069*]/g, '').trim();
+export function readList(text) {
+  if (!S.trip) throw Error('يلزم إنشاء الجدول أولاً: تاريخ البداية والنهاية ثم «بدء جدول فارغ»، وبعدها لصق القائمة من الإعدادات');
+  const days = new Map(), noCat = []; let day = null, last = null;
+  for (const raw of String(text).slice(0, 200000).split(/\r?\n/)) {
+    const line = tidy(raw); if (!line) continue;
+    const h = DAY.exec(digits(line));
+    if (h) {
+      const n = +h[1], date = addDays(S.trip.start, n - 1);
+      if (n < 1 || date > S.trip.end) throw Error(`اليوم ${n} خارج أيام رحلتك`);
+      if (!days.has(date)) days.set(date, { date, title: '', places: [] });
+      day = days.get(date); if (h[2]) day.title = h[2].trim().slice(0, 60); last = null; continue;
+    }
+    if (!day) throw Error(`سطر قبل عنوان أول يوم: ${line.slice(0, 60)}`);
+    const bits = line.replace(/^(?:[-•–]|\d{1,2}[.)])\s+/, '').split(/[|｜]/).map(x => x.trim()).filter(Boolean); if (!bits.length) continue;
+    const at = bits.findIndex(b => /https?:\/\//i.test(b)); let url = '', extra = '';
+    if (at >= 0) { const r = readMapPaste(bits[at]); url = r.url; extra = bits[at].replace(/https?:\/\/\S+/, '').trim(); bits.splice(at, 1, ...(extra ? [extra] : [])); if (!bits.length && last && !last.url) { last.url = url; continue; } if (!bits.length && r.name) bits.push(r.name); }
+    if (!bits.length) throw Error(`رابط بدون اسم مكان: ${url.slice(0, 60)}`);
+    const name = bits[0].slice(0, 120), cat = bits.slice(1).map(findCat).find(Boolean);
+    last = { id: uid(), name, cat, url: url || undefined, info: undefined, cover: null };
+    if (!cat) noCat.push(name + (bits[1] ? ` (${bits[1]})` : ''));
+    day.places.push(last);
+  }
+  const out = [...days.values()].filter(d => d.places.length || d.title);
+  if (!out.length) throw Error('لا توجد أماكن في القائمة');
+  return { type: 'schedule', list: true, noCat, trip: null, cats: [], days: out };
+}
 
 export function readText(text) {
   let o; const m = /TATIL1:([\w-]+)/.exec(text);
@@ -57,10 +96,10 @@ const findLocal = (inc, date) => S.places.find(p => p.id === inc.id) || S.places
 
 /* ماذا سيتغير في يوم واحد قبل التطبيق */
 export function previewDay(day) {
-  const matched = new Set(); let added = 0, updated = 0;
-  for (const p of day.places) { const l = findLocal(p, day.date); if (l && !matched.has(l)) { matched.add(l); updated++; } else added++; }
+  const matched = new Set(); const names = []; let added = 0, updated = 0;
+  for (const p of day.places) { const l = findLocal(p, day.date); if (l && !matched.has(l)) { matched.add(l); updated++; } else { added++; names.push(p.name); } }
   const rest = placesOn(day.date).filter(p => !matched.has(p));
-  return { added, updated, removed: rest.filter(p => !hasEntries(p)), kept: rest.filter(hasEntries) };
+  return { added, updated, names, removed: rest.filter(p => !hasEntries(p)), kept: rest.filter(hasEntries) };
 }
 
 export async function applySchedule(file, dates) {
@@ -82,7 +121,8 @@ export async function applySchedule(file, dates) {
       if (!p) { p = { id: inc.id, date: day.date, rating: null, notes: '', photos: [], cover: null }; S.places.push(p); }
       else if (p.id !== inc.id) { for (const e of S.expenses) if (e.placeId === p.id) e.placeId = inc.id; p.id = inc.id; }
       setDate(p, day.date);
-      Object.assign(p, { name: inc.name, cat: mapCat(inc.cat), url: inc.url, info: inc.info });
+      /* القائمة المكتوبة قد لا تذكر الرابط أو التصنيف، فلا تمسح الموجود */
+      Object.assign(p, { name: inc.name, cat: inc.cat || !p.cat ? mapCat(inc.cat) : p.cat, url: inc.url ?? p.url ?? '', info: inc.info ?? p.info ?? '' });
       if (inc.cover) { const old = p.cover?.id; p.cover = { id: await putPhoto(inc.cover.blob), credit: inc.cover.credit }; await dropPhotos([old]); }
       order.push(p);
     }
@@ -90,7 +130,7 @@ export async function applySchedule(file, dates) {
     for (const p of rest) if (!hasEntries(p) && !incomingIds.has(p.id)) await removePlace(p);
     const tail = placesOn(day.date).filter(p => !order.includes(p));
     S.places = [...S.places.filter(p => p.date !== day.date), ...order, ...tail];
-    S.days[day.date] = { title: day.title };
+    S.days[day.date] = { title: day.title || (file.list && S.days[day.date]?.title) || '' };
   }
 }
 
