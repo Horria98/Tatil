@@ -63,9 +63,10 @@ const defaultDay = () => { const t = today(); return tripDays().includes(t) ? t 
 function render(keep = true) {
   const y = scrollY, sx = $('.filters')?.scrollLeft, dx = $('.strip')?.scrollLeft;
   sortables.forEach(s => s.destroy()); sortables = [];
+  if (sel && (tab !== 'plan' || selTrip !== X.active)) sel = null;
   tabs.hidden = !S.trip;
   if (!S.trip) return welcome();
-  tabs.innerHTML = [['plan', 'plan', 'الجدول'], ['money', 'wallet', 'المصاريف'], ['set', 'gear', 'الإعدادات']].map(([k, i, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}" ${tab === k ? 'aria-current="page"' : ''}>${ico(i)}${n}</button>`).join('');
+  if (sel) pickBar(); else tabs.innerHTML = [['plan', 'plan', 'الجدول'], ['money', 'wallet', 'المصاريف'], ['set', 'gear', 'الإعدادات']].map(([k, i, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}" ${tab === k ? 'aria-current="page"' : ''}>${ico(i)}${n}</button>`).join('');
   ({ plan, money: moneyView, set: settings })[tab]();
   hydrate(view);
   if (keep) { scrollTo(0, y); if ($('.filters')) $('.filters').scrollLeft = sx || 0; if ($('.strip')) $('.strip').scrollLeft = dx || 0; }
@@ -105,24 +106,54 @@ function newTripSheet() {
 }
 const badRange = (a, b) => !isDate(a) || !isDate(b) ? 'يلزم تحديد التاريخين' : a > b ? 'تاريخ النهاية قبل البداية' : diffDays(a, b) > 89 ? 'الحد الأقصى 90 يوماً' : '';
 
-const row = p => { const c = cat(p.cat), t = total(placeExpenses(p.id)); return `<div class="row" data-id="${esc(p.id)}"><button class="open" data-a="place">${cover(c, p.cover)}<span class="txt"><h3 class="nm">${esc(p.name)}</h3><span class="meta"><span>${esc(c.name)}</span>${p.rating ? `<b>${p.rating} من 10</b>` : ''}${t ? `<b>${money(t, S.ui.cur)}</b>` : ''}</span></span></button><a class="ib" href="${esc(mapUrl(p, S.days[p.date]?.title, S.trip.country))}" target="_blank" rel="noopener" aria-label="فتح في قوقل ماب">${ico('pin')}</a>${fPlan ? '' : `<button class="ib grip" aria-label="سحب لتغيير الترتيب" data-a="move">${ico('grip')}</button>`}</div>`; };
+const row = p => { const c = cat(p.cat), t = total(placeExpenses(p.id)); return `<div class="row" data-id="${esc(p.id)}"><button class="open" ${sel ? `data-a="pick" aria-pressed="${sel.has(p.id)}"` : 'data-a="place"'}>${cover(c, p.cover)}<span class="txt"><h3 class="nm">${esc(p.name)}</h3><span class="meta"><span>${esc(c.name)}</span>${p.rating ? `<b>${p.rating} من 10</b>` : ''}${t ? `<b>${money(t, S.ui.cur)}</b>` : ''}</span></span>${sel ? `<span class="ck">${ico('check')}</span>` : ''}</button>${sel ? '' : `<a class="ib" href="${esc(mapUrl(p, S.days[p.date]?.title, S.trip.country))}" target="_blank" rel="noopener" aria-label="فتح في قوقل ماب">${ico('pin')}</a>${fPlan ? '' : `<button class="ib grip" aria-label="سحب لتغيير الترتيب" data-a="move">${ico('grip')}</button>`}`}</div>`; };
 
 function plan() {
   const ds = tripDays(), t = shownDay = today(), left = diffDays(t, S.trip.start);
   const inTrip = ds.includes(t), rem = inTrip ? diffDays(t, S.trip.end) : left;
+  const off = sel ? 'disabled' : '';
   const count = rem > 0 ? `باقي<b>${rem}</b>${rem > 10 || rem === 1 ? 'يوم' : 'أيام'}` : inTrip ? 'آخر يوم' : '';
   view.innerHTML = `<div class="hd"><header class="hero">${skyFor(S.trip.country)}<div class="wrap"><div><div class="ttl"><h1 dir="ltr">tatil</h1><button class="tsw" data-a="trips" aria-label="رحلاتي، المفتوحة: ${esc(tripName(S.trip))}"><span class="nm">${esc(tripName(S.trip))}</span>${ico('chev')}</button></div><p><strong>${fullDate(t)}</strong></p><p>${inTrip ? `اليوم ${dayNo(t)} من ${ds.length}` : `${dm(S.trip.start)} إلى ${dm(S.trip.end)}`}</p></div><div class="count">${count}</div></div></header><div class="wx">${weatherHtml()}</div></div>
   <div class="bar"><div class="strip">${ds.map(d => `<button class="chip ${d === t ? 'now' : ''}" data-day="${d}" aria-label="${fullDate(d)}">${dm(d).split(' ')[1]}<b>${dm(d).split(' ')[0]}</b></button>`).join('')}</div>${filters(fPlan)}</div>
-  <div class="wrap">${fPlan ? '' : `<div class="acts"><button class="btn" data-a="shareall">${ico('share')}مشاركة الجدول</button><button class="btn" data-a="pdf">${ico('pdf')}تصدير PDF</button></div>`}${ds.map(d => {
+  <div class="wrap">${fPlan ? '' : `<div class="acts"><button class="btn" data-a="shareall" ${off}>${ico('share')}مشاركة الجدول</button><button class="btn" data-a="pdf" ${off}>${ico('pdf')}تصدير PDF</button></div>`}${S.places.some(p => !fPlan || p.cat === fPlan) ? `<div class="acts"><button class="btn" data-a="select" ${off}>${ico('move')}نقل عدة أماكن</button></div>` : ''}${ds.map(d => {
     const ps = placesOn(d).filter(p => !fPlan || p.cat === fPlan); if (fPlan && !ps.length) return '';
-    return `<section class="day" id="d${d}" data-day="${d}"><div class="dayh"><div class="dn">${dayNo(d)}</div><button class="t" data-a="day"><h2 class="nm">${esc(S.days[d]?.title || fullDate(d))}</h2>${S.days[d]?.title ? `<span class="dim">${fullDate(d)}</span>` : ''}</button><button class="ib" data-a="shareday" aria-label="مشاركة هذا اليوم">${ico('share')}</button><button class="ib" data-a="add" aria-label="إضافة مكان">${ico('plus')}</button></div>
-    <div class="list" data-list="${d}">${ps.map(row).join('')}</div>${placesOn(d).length ? '' : `<button class="empty" data-a="add">إضافة أول مكان لهذا اليوم</button>`}</section>`;
+    return `<section class="day" id="d${d}" data-day="${d}"><div class="dayh"><div class="dn">${dayNo(d)}</div><button class="t" data-a="${sel ? 'pickday' : 'day'}"><h2 class="nm">${esc(S.days[d]?.title || fullDate(d))}</h2>${S.days[d]?.title ? `<span class="dim">${fullDate(d)}</span>` : ''}</button>${sel ? ps.length ? '<button class="all" data-a="pickday">تحديد الكل</button>' : '' : `<button class="ib" data-a="shareday" aria-label="مشاركة هذا اليوم">${ico('share')}</button><button class="ib" data-a="add" aria-label="إضافة مكان">${ico('plus')}</button>`}</div>
+    <div class="list" data-list="${d}">${ps.map(row).join('')}</div>${placesOn(d).length ? '' : `<button class="empty" data-a="add" ${off}>إضافة أول مكان لهذا اليوم</button>`}</section>`;
   }).join('') || ''}${fPlan && !S.places.some(p => p.cat === fPlan) ? '<p class="empty" style="margin-top:24px">لا توجد أماكن بهذا التصنيف</p>' : ''}</div>`;
-  if (!fPlan) $$('.list').forEach(l => sortables.push(new Sortable(l, {
+  if (sel) markSel();
+  else if (!fPlan) $$('.list').forEach(l => sortables.push(new Sortable(l, {
     group: 'd', handle: '.grip', draggable: '.row', animation: 150, forceFallback: true, fallbackOnBody: true, fallbackTolerance: 4, ghostClass: 'ghost', scroll: true, bubbleScroll: true, scrollSensitivity: 110, scrollSpeed: 16, emptyInsertThreshold: 30,
     onStart: () => { toastEl.classList.remove('on'); document.body.classList.add('dragging'); over = null; }, onEnd: drop,
   })));
 }
+/* ---------- تحديد عدة أماكن ونقلها ---------- */
+let sel = null, selTrip; // Set بمعرّفات الأماكن المحددة، أو null خارج وضع التحديد
+const startSel = (...ids) => { sel = new Set(ids); selTrip = X.active; toastEl.classList.remove('on'); render(); };
+const endSel = () => { sel = null; render(); };
+const picked = () => tripDays().flatMap(placesOn).filter(p => sel.has(p.id)); // بترتيب الجدول
+function pickBar() {
+  const n = picked().length;
+  tabs.innerHTML = `<button class="btn" data-s="x">إلغاء</button><button class="btn main" data-s="go" ${n ? '' : 'disabled'}>${ico('move')}${n ? `نقل المحدد (${n})` : 'اختيار الأماكن'}</button>`;
+}
+function markSel() {
+  for (const r of $$('.row')) { const on = sel.has(r.dataset.id); r.classList.toggle('sel', on); $('.open', r).setAttribute('aria-pressed', on); }
+  for (const s of $$('.day')) { const b = $('.all', s); if (b) b.textContent = $('.row:not(.sel)', s) ? 'تحديد الكل' : 'إلغاء الكل'; }
+  pickBar();
+}
+const nPlaces = n => n === 1 ? 'مكان واحد' : n === 2 ? 'مكانان' : n <= 10 ? `${n} أماكن` : `${n} مكاناً`;
+/* تنتقل بترتيبها إلى آخر اليوم، وما كان فيه أصلاً يبقى مكانه. ترجع دالة التراجع */
+function moveMany(ps, date) {
+  const trip = X.active, order = [...S.places], was = ps.map(p => [p, p.date]), exp = S.expenses.map(e => [e, e.date]);
+  ps.forEach(p => st.moveToEnd(p, date));
+  const moved = exp.filter(([e, d]) => e.date !== d);
+  return async () => {
+    if (X.active !== trip) return toast('التراجع متاح داخل الرحلة نفسها فقط');
+    const days = tripDays(); if (was.some(([, d]) => !days.includes(d))) return toast('تعذّر التراجع، تغيّرت أيام الرحلة');
+    was.forEach(([p, d]) => { if (p.date === date) p.date = d; }); moved.forEach(([e, d]) => { if (e.date === date) e.date = d; });
+    S.places = [...order.filter(p => S.places.includes(p)), ...S.places.filter(p => !order.includes(p))]; await save(); refresh();
+  };
+}
+
 /* ---------- الطقس ---------- */
 const sky = (c, day) => c <= 1 ? [day ? 'sun' : 'moon', 'صحو'] : c === 2 ? ['cloud', 'غائم جزئياً'] : c === 3 ? ['cloud', 'غائم'] : c <= 48 ? ['cloud', 'ضباب'] : (c >= 71 && c <= 77) || c === 85 || c === 86 ? ['snow', 'ثلوج'] : c >= 95 ? ['rain', 'عواصف رعدية'] : ['rain', 'أمطار'];
 const deg = n => `<bdi dir="ltr">${Math.round(n) || 0}°</bdi>`, clock = d => `<bdi dir="ltr">${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</bdi>`;
@@ -266,7 +297,7 @@ async function placeClick(ev) {
     case 'edit': return placeForm(p);
     case 'cover': return coverSheet(p);
     case 'exp': return expenseForm(null, p.id);
-    case 'move': return moveSheet(p);
+    case 'move': return moveSheet([p]);
     case 'photo': {
       const fs = await pickFiles('image/*', true); if (!fs.length) return; const room = 5 - p.photos.length; let bad = 0; toast('جارٍ حفظ الصور', 0, 0, 0);
       for (const f of fs.slice(0, room)) try { p.photos.push(await putPhoto(await shrink(f))); } catch { bad++; }
@@ -285,9 +316,14 @@ function viewPhoto(p, id) {
   $('.sh', d).style.cssText = 'background:none;border:0;padding-top:calc(10px + var(--top))'; $('.sh h2', d).textContent = '';
   $('#rm', d).onclick = async () => { if (!await ask('حذف الصورة؟', 'ستُحذف من التطبيق فقط.', 'حذف')) return; p.photos = p.photos.filter(x => x !== id); await save(); await dropPhotos([id]); d.close(); drawPlace(); };
 }
-function moveSheet(p) {
-  const d = sheet('نقل إلى يوم', `<div>${tripDays().map(x => `<button class="ex" data-d="${x}" ${x === p.date ? 'disabled' : ''}><span class="nm">اليوم ${dayNo(x)}، ${fullDate(x)}${S.days[x]?.title ? `<span class="dim"> ${esc(S.days[x].title)}</span>` : ''}</span><span class="dim">${x === p.date ? 'اليوم الحالي' : placesOn(x).length || ''}</span></button>`).join('')}</div>`);
-  d.onclick = async e => { const b = e.target.closest('[data-d]'); if (!b) return; st.moveToEnd(p, b.dataset.d); await save(); d.close(); refresh(); toast(`انتقل إلى اليوم ${dayNo(p.date)}`); };
+function moveSheet(ps) {
+  const one = ps.length === 1 && ps[0], same = ps.every(p => p.date === ps[0].date) && ps[0].date;
+  const d = sheet(one ? 'نقل إلى يوم' : `نقل ${ps.length === 2 ? 'مكانين' : nPlaces(ps.length)} إلى يوم`, `${one && !sel && !openPlace && S.places.length > 1 ? `<button class="btn" data-more>${ico('check')}تحديد أماكن أخرى معه</button>` : ''}<div>${tripDays().map(x => `<button class="ex" data-d="${x}" ${x === same ? 'disabled' : ''}><span class="nm">اليوم ${dayNo(x)}، ${fullDate(x)}${S.days[x]?.title ? `<span class="dim"> ${esc(S.days[x].title)}</span>` : ''}</span><span class="dim">${x === same ? 'اليوم الحالي' : placesOn(x).length || ''}</span></button>`).join('')}</div>`);
+  d.onclick = async e => {
+    if (e.target.closest('[data-more]')) { d.close(); return startSel(one.id); }
+    const b = e.target.closest('[data-d]'); if (!b) return; const to = b.dataset.d, go = ps.filter(p => p.date !== to), undo = moveMany(go, to);
+    sel = null; await save(); d.close(); refresh(); toast(one ? `انتقل إلى اليوم ${dayNo(to)}` : `نُقل ${nPlaces(go.length)} إلى اليوم ${dayNo(to)}، ${dm(to)}`, 'تراجع', undo, 6000);
+  };
 }
 async function setCover(p, cv) { const old = p.cover?.id; p.cover = cv; p.wiki = true; await save(); await dropPhotos([old]); refresh(); }
 function coverSheet(p) {
@@ -476,7 +512,7 @@ function catForm(c) {
 }
 
 /* ---------- الأحداث ---------- */
-tabs.onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; if (b.dataset.tab === tab) return scrollTo({ top: 0, behavior: 'smooth' }); scrollY0[tab] = scrollY; tab = b.dataset.tab; render(false); scrollTo(0, scrollY0[tab] || 0); };
+tabs.onclick = e => { const s = e.target.closest('[data-s]'); if (s) return s.dataset.s === 'go' ? moveSheet(picked()) : endSel(); const b = e.target.closest('[data-tab]'); if (!b) return; if (b.dataset.tab === tab) return scrollTo({ top: 0, behavior: 'smooth' }); scrollY0[tab] = scrollY; tab = b.dataset.tab; render(false); scrollTo(0, scrollY0[tab] || 0); };
 view.onclick = async e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.f !== undefined) { if (tab === 'plan') fPlan = b.dataset.f; else fMoney = b.dataset.f; const h = $('.hd,.sum').offsetHeight - (parseFloat(getComputedStyle($('#inset')).height) || 0), y = Math.min(scrollY, h); render(); return scrollTo(0, y); }
@@ -485,7 +521,10 @@ view.onclick = async e => {
   const date = b.closest('.day')?.dataset.day, id = b.dataset.id || b.closest('.row')?.dataset.id;
   switch (b.dataset.a) {
     case 'place': return showPlace(id);
-    case 'move': return moveSheet(place(id));
+    case 'move': return moveSheet([place(id)]);
+    case 'select': return startSel();
+    case 'pick': sel.has(id) ? sel.delete(id) : sel.add(id); return markSel();
+    case 'pickday': { const ids = $$('.row', b.closest('.day')).map(r => r.dataset.id), all = ids.every(i => sel.has(i)); ids.forEach(i => all ? sel.delete(i) : sel.add(i)); return markSel(); }
     case 'add': return placeForm(null, date);
     case 'day': return daySheet(date);
     case 'shareday': return shareSheet([date]);

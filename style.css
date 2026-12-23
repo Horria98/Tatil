@@ -110,3 +110,9 @@ textarea{min-height:110px;resize:vertical;line-height:1.6}input[type=checkbox]{w
 .sum .wrap{position:relative}.sum .exp{position:absolute;top:-4px;inset-inline-end:16px;width:auto;min-height:44px;padding:6px 14px;background:#ffffff22;color:#fff;font-size:14px}
 .ttl{display:flex;align-items:center;gap:10px}.tsw{display:flex;align-items:center;gap:4px;min-height:40px;max-width:150px;padding:4px 12px;border-radius:20px;background:#ffffff2b;font-weight:600;font-size:15px}.tsw .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tsw .i{width:18px;height:18px}
 ul{margin:8px 0;padding-inline-start:20px}.seg button{padding:4px 2px;font-size:15px;line-height:1.25}
+/* وضع التحديد */
+.acts+.acts{padding-top:10px}
+.ck{flex:none;width:30px;height:30px;margin-inline-end:14px;border-radius:50%;border:2px solid var(--dim);display:grid;place-items:center;color:transparent}.ck .i{width:18px;height:18px;stroke-width:3}
+.row.sel{border-color:var(--act);box-shadow:inset 0 0 0 1px var(--act);background:var(--soft)}.sel .ck{background:var(--act);border-color:var(--act);color:var(--on)}
+.all{flex:none;min-height:44px;padding:0 8px;color:var(--act);font-weight:600;font-size:15px}
+#tabs .btn{display:flex;gap:8px;height:54px;max-width:240px;font-size:16px;color:var(--ink);border-radius:14px}#tabs .btn+.btn{flex:2;margin-inline-start:10px;max-width:380px}#tabs .btn.main{color:var(--on)}

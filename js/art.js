@@ -24,6 +24,7 @@ const P = {
   grip: '<path d="M5 9h14M5 15h14"/>', share: '<path d="M12 15V3.500M8 7l4-3.500L16 7M6 11H5v9.500h14V11h-1"/>',
   plan: '<path d="M4 6h16v14H4zM4 10.500h16M8 3.500V7M16 3.500V7"/>', wallet: '<path d="M4 7h16v12H4zM4 7l11-3.500V7M20 11h-4.500a2 2 0 0 0 0 4H20"/>',
   gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  check: '<path d="m5 12.5 4.5 4.500L19 7.500"/>',
   edit: '<path d="m4 20 1-4L16 5l3 3L8 19z"/>', trash: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', move: '<path d="M8 4v16M4.5 16.5 8 20l3.5-3.500M16 20V4M12.5 7.5 16 4l3.5 3.5"/>',
   camera: '<path d="M4 8h4l1.5-2.500h5L16 8h4v11H4z"/><circle cx="12" cy="13" r="3.3"/>', down: '<path d="M12 4v11M8 11.500l4 4 4-4M5 20h14"/>', chev: '<path d="m7 10 5 5 5-5"/>', pdf: '<path d="M6 3h8l5 5v13H6zM14 3v5h5M9 12.5h7M9 16.5h7"/>', copy: '<path d="M9 9h11v11H9zM15 9V4H4v11h5"/>',
 };
