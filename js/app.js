@@ -1,10 +1,11 @@
 import * as st from './store.js';
-import { S, save, cat, place, placesOn, placeExpenses, hasEntries, expenseCat, catUsed, getPhoto, putPhoto, dropPhotos } from './store.js';
-import { uid, esc, PRE, today, range, addDays, diffDays, weekday, dm, fullDate, parseAmount, CUR, num, money, convert, mapUrl, readMapPaste, safeUrl, isDate, iso } from './util.js';
-import { buildSchedule, toCode, readText, readList, looksLikeList, previewDay, applySchedule, buildBackup, restoreBackup } from './share.js';
+import { S, X, save, curs, tripName, cat, place, placesOn, placeExpenses, hasEntries, expenseCat, catUsed, getPhoto, putPhoto, dropPhotos } from './store.js';
+import { uid, esc, PRE, today, range, addDays, diffDays, weekday, dm, fullDate, parseAmount, num, money, rateLine, convert, mapUrl, readMapPaste, safeUrl, isDate, iso } from './util.js';
+import { buildSchedule, toCode, readText, readList, looksLikeList, previewDay, applySchedule, buildBackup, readBackup, restoreBackup } from './share.js';
 import { refreshRates, wikiSearch, takeWiki, autoCovers, loadWeather, findCity } from './net.js';
 import { planPdf, moneyPdf } from './pdf.js';
-import { ico, skyline, CAT_ICONS, COLORS } from './art.js';
+import { curName, countryName, topCountries, allCountries, CUR_OF } from './countries.js';
+import { ico, skyFor, CAT_ICONS, COLORS } from './art.js';
 
 const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)];
 const view = $('#view'), tabs = $('#tabs'), toastEl = $('#toast');
@@ -74,21 +75,43 @@ const filters = (cur, extra = '') => `<div class="filters"><button class="f ${cu
 
 function welcome() {
   const ios = /iPhone|iPad/.test(navigator.userAgent);
-  view.innerHTML = `<header class="hero">${skyline}<div class="wrap"><div><h1 dir="ltr">tatil</h1><p>جدول رحلتك ومصاريفها، محفوظة على جهازك</p></div></div></header>
+  view.innerHTML = `<header class="hero">${skyFor('')}<div class="wrap"><div><h1 dir="ltr">tatil</h1><p>جدول رحلتك ومصاريفها، محفوظة على جهازك</p></div></div></header>
   <div class="wrap set">${ios && !standalone ? `<div class="note"><h3>الخطوة الأولى: التثبيت</h3>من زر المشاركة في Safari: «إضافة إلى الشاشة الرئيسية»، ثم فتح التطبيق من الأيقونة. ما يُدخل هنا في المتصفح لا ينتقل إلى الأيقونة.</div>` : ''}
   <h2>معك ملف الجدول؟</h2><button class="btn main" data-a="import">${ico('down')}استيراد الجدول</button>
-  <h2>أو جدول جديد</h2><form id="nt" class="stack"><div class="two"><label>من<input type="date" id="t1" required></label><label>إلى<input type="date" id="t2" required></label></div><p class="err"></p><button class="btn">بدء جدول فارغ</button></form></div>`;
-  $('#nt').onsubmit = async e => { e.preventDefault(); const a = $('#t1').value, b = $('#t2').value, m = badRange(a, b); if (m) return $('.err', e.target).textContent = m; S.trip = { start: a, end: b }; await save(); render(false); background(); };
+  <h2>أو رحلة جديدة</h2>${tripFields()}</div>`;
+  wireTrip($('#nt'), async v => { await st.createTrip(v); render(false); background(); });
+}
+/* نموذج الرحلة: للإنشاء والتعديل */
+const tripFields = t => { const o = c => `<option value="${c}" ${c === t?.country ? 'selected' : ''}>${esc(countryName(c))}</option>`; return `<form id="nt" class="stack"><label>الدولة<select id="tc"><option value="">اختيار الدولة</option><optgroup label="الأكثر زيارة">${topCountries().map(c => `<option value="${c}">${esc(countryName(c))}</option>`).join('')}</optgroup><optgroup label="كل الدول">${allCountries().map(o).join('')}</optgroup></select></label><p class="dim" id="tm"></p>
+  <div class="two"><label>من<input type="date" id="t1" value="${t?.start || ''}"></label><label>إلى<input type="date" id="t2" value="${t?.end || ''}"></label></div>
+  <label>اسم الرحلة (اختياري)<input id="tn" maxlength="40" placeholder="مثال: شهر العسل" value="${esc(t?.name)}"></label><p class="err"></p><button class="btn ${t ? '' : 'main'}">${t ? 'حفظ' : 'بدء الرحلة'}</button></form>`; };
+function wireTrip(f, done) {
+  const c = $('#tc', f), show = () => { const k = CUR_OF[c.value]; $('#tm', f).textContent = k ? `العملات: ${[...new Set([k, 'SAR', 'USD'])].map(curName).join('، ')}` : ''; }; c.onchange = show; show();
+  f.onsubmit = async e => {
+    e.preventDefault(); const err = $('.err', f), a = $('#t1', f).value, b = $('#t2', f).value; if (!c.value) return err.textContent = 'يلزم اختيار الدولة'; const m = badRange(a, b); if (m) return err.textContent = m;
+    try { await done({ country: c.value, start: a, end: b, name: $('#tn', f).value.trim() }, err); } catch (x) { console.error(x); err.textContent = 'تعذّر الحفظ، قد تكون مساحة الجهاز ممتلئة'; }
+  };
+}
+const fullRange = t => `${dm(t.start)}${t.start.slice(0, 4) === t.end.slice(0, 4) ? '' : ' ' + t.start.slice(0, 4)} إلى ${dm(t.end)} ${t.end.slice(0, 4)}`;
+async function goTrip(id) { await st.switchTrip(id); fPlan = fMoney = ''; scrollY0 = {}; lastSpy = null; tab = 'plan'; render(false); scrollTo(0, 0); background(); }
+function tripsSheet() {
+  const d = sheet('رحلاتي', `<div>${[...X.trips].sort((a, b) => a.start < b.start ? 1 : -1).map(t => `<button class="ex" data-t="${esc(t.id)}" ${t.id === X.active ? 'aria-current="true"' : ''}><span class="nm"><strong>${esc(tripName(t))}</strong>${t.name ? ` <span class="dim">${esc(countryName(t.country))}</span>` : ''}<br><span class="dim">${fullRange(t)}</span></span>${t.id === X.active ? '<b>مفتوحة</b>' : ''}</button>`).join('')}</div><button class="btn main" id="tnew">${ico('plus')}رحلة جديدة</button><p class="dim">كل رحلة لها جدولها ومصاريفها، والتنقل بينها لا يحذف شيئاً.</p>`);
+  $('#tnew', d).onclick = () => { d.close(); newTripSheet(); };
+  d.addEventListener('click', async e => { const b = e.target.closest('[data-t]'); if (!b) return; if (b.dataset.t !== X.active) try { await goTrip(b.dataset.t); } catch (x) { console.error(x); return toast('تعذّر فتح الرحلة'); } d.close(); });
+}
+function newTripSheet() {
+  const d = sheet('رحلة جديدة', tripFields());
+  wireTrip($('#nt', d), async v => { await st.createTrip(v); d.close(); fPlan = fMoney = ''; scrollY0 = {}; lastSpy = null; tab = 'plan'; render(false); scrollTo(0, 0); toast(`بدأت رحلة ${tripName(S.trip)}`); background(); });
 }
 const badRange = (a, b) => !isDate(a) || !isDate(b) ? 'يلزم تحديد التاريخين' : a > b ? 'تاريخ النهاية قبل البداية' : diffDays(a, b) > 89 ? 'الحد الأقصى 90 يوماً' : '';
 
-const row = p => { const c = cat(p.cat), t = total(placeExpenses(p.id)); return `<div class="row" data-id="${esc(p.id)}"><button class="open" data-a="place">${cover(c, p.cover)}<span class="txt"><h3 class="nm">${esc(p.name)}</h3><span class="meta"><span>${esc(c.name)}</span>${p.rating ? `<b>${p.rating} من 10</b>` : ''}${t ? `<b>${money(t, S.ui.cur)}</b>` : ''}</span></span></button><a class="ib" href="${esc(mapUrl(p, S.days[p.date]?.title))}" target="_blank" rel="noopener" aria-label="فتح في قوقل ماب">${ico('pin')}</a>${fPlan ? '' : `<button class="ib grip" aria-label="سحب لتغيير الترتيب" data-a="move">${ico('grip')}</button>`}</div>`; };
+const row = p => { const c = cat(p.cat), t = total(placeExpenses(p.id)); return `<div class="row" data-id="${esc(p.id)}"><button class="open" data-a="place">${cover(c, p.cover)}<span class="txt"><h3 class="nm">${esc(p.name)}</h3><span class="meta"><span>${esc(c.name)}</span>${p.rating ? `<b>${p.rating} من 10</b>` : ''}${t ? `<b>${money(t, S.ui.cur)}</b>` : ''}</span></span></button><a class="ib" href="${esc(mapUrl(p, S.days[p.date]?.title, S.trip.country))}" target="_blank" rel="noopener" aria-label="فتح في قوقل ماب">${ico('pin')}</a>${fPlan ? '' : `<button class="ib grip" aria-label="سحب لتغيير الترتيب" data-a="move">${ico('grip')}</button>`}</div>`; };
 
 function plan() {
   const ds = tripDays(), t = shownDay = today(), left = diffDays(t, S.trip.start);
   const inTrip = ds.includes(t), rem = inTrip ? diffDays(t, S.trip.end) : left;
   const count = rem > 0 ? `باقي<b>${rem}</b>${rem > 10 || rem === 1 ? 'يوم' : 'أيام'}` : inTrip ? 'آخر يوم' : '';
-  view.innerHTML = `<div class="hd"><header class="hero">${skyline}<div class="wrap"><div><h1 dir="ltr">tatil</h1><p><strong>${fullDate(t)}</strong></p><p>${inTrip ? `اليوم ${dayNo(t)} من ${ds.length}` : `${dm(S.trip.start)} إلى ${dm(S.trip.end)}`}</p></div><div class="count">${count}</div></div></header><div class="wx">${weatherHtml()}</div></div>
+  view.innerHTML = `<div class="hd"><header class="hero">${skyFor(S.trip.country)}<div class="wrap"><div><div class="ttl"><h1 dir="ltr">tatil</h1><button class="tsw" data-a="trips" aria-label="رحلاتي، المفتوحة: ${esc(tripName(S.trip))}"><span class="nm">${esc(tripName(S.trip))}</span>${ico('chev')}</button></div><p><strong>${fullDate(t)}</strong></p><p>${inTrip ? `اليوم ${dayNo(t)} من ${ds.length}` : `${dm(S.trip.start)} إلى ${dm(S.trip.end)}`}</p></div><div class="count">${count}</div></div></header><div class="wx">${weatherHtml()}</div></div>
   <div class="bar"><div class="strip">${ds.map(d => `<button class="chip ${d === t ? 'now' : ''}" data-day="${d}" aria-label="${fullDate(d)}">${dm(d).split(' ')[1]}<b>${dm(d).split(' ')[0]}</b></button>`).join('')}</div>${filters(fPlan)}</div>
   <div class="wrap">${fPlan ? '' : `<div class="acts"><button class="btn" data-a="shareall">${ico('share')}مشاركة الجدول</button><button class="btn" data-a="pdf">${ico('pdf')}تصدير PDF</button></div>`}${ds.map(d => {
     const ps = placesOn(d).filter(p => !fPlan || p.cat === fPlan); if (fPlan && !ps.length) return '';
@@ -170,9 +193,9 @@ const goDay = d => { const s = document.getElementById('d' + d); if (s) s.scroll
 const inFilter = e => !fMoney || (fMoney === '-' ? !e.placeId : expenseCat(e) === fMoney);
 function moneyView() {
   const c = S.ui.cur, list = S.expenses.filter(inFilter), dates = [...new Set(list.map(e => e.date))].sort((a, b) => a === PRE ? -1 : b === PRE ? 1 : a < b ? -1 : 1);
-  const label = fMoney === '-' ? 'مصاريف بدون مكان' : fMoney ? `مصاريف: ${esc(cat(fMoney).name)}` : 'إجمالي مصاريف الرحلة';
-  view.innerHTML = `<header class="sum"><div class="wrap">${S.expenses.length ? `<button class="btn exp" data-a="moneypdf">${ico('pdf')}تصدير PDF</button>` : ''}<p>${label}</p><div class="big">${money(total(list), c)}</div><p>${rateLine()}</p></div></header>
-  <div class="bar"><div class="wrap"><div class="seg" style="margin-bottom:0">${['TRY', 'SAR', 'USD'].map(k => `<button data-cur="${k}" class="${k === c ? 'on' : ''}">${CUR[k]}</button>`).join('')}</div></div><div style="height:10px"></div>${filters(fMoney, `<button class="f ${fMoney === '-' ? 'on' : ''}" data-f="-">${ico('wallet')}بدون مكان</button>`)}</div>
+  const label = fMoney === '-' ? 'مصاريف بدون مكان' : fMoney ? `مصاريف: ${esc(cat(fMoney).name)}` : `إجمالي مصاريف رحلة ${esc(tripName(S.trip))}`;
+  view.innerHTML = `<header class="sum"><div class="wrap">${S.expenses.length ? `<button class="btn exp" data-a="moneypdf">${ico('pdf')}تصدير PDF</button>` : ''}<p>${label}</p><div class="big">${money(total(list), c)}</div><p>${rateLine(S.rates, S.trip.cur)}</p></div></header>
+  <div class="bar"><div class="wrap"><div class="seg" style="margin-bottom:0">${curs().map(k => `<button data-cur="${k}" class="${k === c ? 'on' : ''}">${esc(curName(k))}</button>`).join('')}</div></div><div style="height:10px"></div>${filters(fMoney, `<button class="f ${fMoney === '-' ? 'on' : ''}" data-f="-">${ico('wallet')}بدون مكان</button>`)}</div>
   <div class="wrap">${dates.map(d => {
     const es = list.filter(e => e.date === d), groups = new Map(); es.forEach(e => { const k = e.placeId || e.id; groups.set(k, [...(groups.get(k) || []), e]); });
     return `<section class="mday"><div class="mh"><h2>${d !== PRE && tripDays().includes(d) ? `اليوم ${dayNo(d)}، ` : ''}${fullDate(d)}</h2><b>${money(total(es), c)}</b></div>${[...groups.values()].map(g => {
@@ -184,23 +207,22 @@ function moneyView() {
   <button class="btn main fab" data-a="addexp">${ico('plus')}مصروف</button>`;
 }
 const orig = e => e.cur !== S.ui.cur ? `<span class="dim"> (${money(e.amount, e.cur)})</span>` : '';
-const rateLine = () => `الدولار = ${num(S.rates.TRY)} ليرة، والريال = ${num(S.rates.TRY / S.rates.SAR)} ليرة`;
 
 function expenseForm(e, pid) {
-  const isNew = !e, p = place(e ? e.placeId : pid); e ||= { amount: '', cur: 'TRY', title: '', date: p ? p.date : defaultDay(), cat: null };
+  const isNew = !e, p = place(e ? e.placeId : pid); e ||= { amount: '', cur: S.trip.cur, title: '', date: p ? p.date : defaultDay(), cat: null };
   const d = sheet(isNew ? 'مصروف جديد' : 'تعديل المصروف', `<form class="stack">${p ? `<p class="dim nm">${esc(p.name)}</p>` : ''}
     <label>${p ? 'الوصف (اختياري)' : 'الاسم'}<input id="et" maxlength="120" placeholder="${p ? 'مثال: عشاء، تذاكر، ليلة إضافية' : 'مثال: تاكسي، عبّارة، شريحة'}" value="${esc(e.title)}"></label>
     <label>المبلغ<input id="ea" inputmode="decimal" autocomplete="off" dir="ltr" style="text-align:right;font-size:24px;font-weight:600" value="${esc(e.amount)}"></label><p class="dim" id="ep"></p>
-    <div class="seg" id="ec">${['TRY', 'USD', 'SAR'].map(k => `<button type="button" data-k="${k}" class="${k === e.cur ? 'on' : ''}">${CUR[k]}</button>`).join('')}</div>
+    <div class="seg" id="ec">${curs().map(k => `<button type="button" data-k="${k}" class="${k === e.cur ? 'on' : ''}">${esc(curName(k))}</button>`).join('')}</div>
     <label>اليوم<select id="ed">${dayOptions(e.date, true)}</select></label>
     ${p ? '' : `<label>التصنيف (اختياري)<select id="eg">${catOptions(e.cat, 'بدون تصنيف')}</select></label>`}
     <p class="err"></p><button class="btn main">حفظ</button>${isNew ? '' : `<button type="button" class="btn red" id="del">${ico('trash')}حذف المصروف</button>`}</form>`);
   let cur = e.cur; const f = $('form', d);
-  const pv = () => { const n = parseAmount($('#ea', d).value); $('#ep', d).innerHTML = n > 0 ? ['TRY', 'SAR', 'USD'].map(k => money(convert(n, cur, k, S.rates), k)).join(' = ') : ''; };
+  const pv = () => { const n = parseAmount($('#ea', d).value, cur); $('#ep', d).innerHTML = n > 0 ? curs().map(k => money(convert(n, cur, k, S.rates), k)).join(' = ') : ''; };
   $('#ea', d).oninput = pv; pv();
   $('#ec', d).onclick = x => { const b = x.target.closest('[data-k]'); if (!b) return; cur = b.dataset.k; $$('#ec button', d).forEach(q => q.classList.toggle('on', q === b)); pv(); };
   f.onsubmit = async x => {
-    x.preventDefault(); const amount = parseAmount($('#ea', d).value), title = $('#et', d).value.trim(), err = $('.err', d);
+    x.preventDefault(); const amount = parseAmount($('#ea', d).value, cur), title = $('#et', d).value.trim(), err = $('.err', d);
     if (!p && !title) return err.textContent = 'يلزم اسم للمصروف حتى يُعرف لاحقاً';
     if (!(amount > 0)) return err.textContent = 'المبلغ غير صحيح';
     const v = { title, amount, cur, date: $('#ed', d).value, cat: p ? null : $('#eg', d).value || null };
@@ -225,7 +247,7 @@ function drawPlace() {
   const c = cat(p.cat), es = placeExpenses(id), y = d.scrollTop; $('.sh h2', d).textContent = p.name;
   $('.sb', d).innerHTML = `${cover(c, p.cover, `${p.cover?.credit ? `<a class="cr" href="${esc(p.cover.credit)}" target="_blank" rel="noopener">ويكيبيديا</a>` : ''}<button class="btn" data-p="cover">${ico('camera')}تغيير الصورة</button>`, 'pcover')}
   <div><p>${esc(c.name)}، اليوم ${dayNo(p.date)}، ${fullDate(p.date)}</p>${p.info ? `<p class="nm" style="white-space:pre-wrap;margin-top:8px">${esc(p.info)}</p>` : ''}</div>
-  <a class="btn main" href="${esc(mapUrl(p, S.days[p.date]?.title))}" target="_blank" rel="noopener">${ico('pin')}فتح في قوقل ماب</a>
+  <a class="btn main" href="${esc(mapUrl(p, S.days[p.date]?.title, S.trip.country))}" target="_blank" rel="noopener">${ico('pin')}فتح في قوقل ماب</a>
   <div class="stack" style="gap:8px"><h3>تقييمي${p.rating ? `: ${p.rating} من 10` : ' من 10'}</h3><div class="rate">${range10.map(n => `<button data-r="${n}" class="${p.rating >= n ? 'on' : ''}" aria-pressed="${p.rating === n}">${n}</button>`).join('')}</div></div>
   <label>ملاحظاتي<textarea id="pn" placeholder="كيف كان المكان؟">${esc(p.notes)}</textarea></label>
   <div class="stack" style="gap:8px"><h3>صوري (${p.photos.length} من 5)</h3><div class="ph">${p.photos.map(i => `<button data-v="${esc(i)}" aria-label="عرض الصورة"><img data-ph="${esc(i)}" alt=""></button>`).join('')}${p.photos.length < 5 ? `<button data-p="photo" aria-label="إضافة صور">${ico('plus')}</button>` : ''}</div></div>
@@ -309,7 +331,7 @@ async function setTrip(a, b) {
   if (busy.length) return `أماكن فيها إدخالاتك في الأيام المحذوفة، يلزم نقلها أو حذفها أولاً: ${list(busy)}`;
   if (n && !await ask(n === 1 ? 'حذف اليوم؟' : 'حذف الأيام؟', `رحلتك تصبح من ${dm(a)} إلى ${dm(b)}، وعدد الأيام المحذوفة: ${n}. ${lost.length ? `تُحذف معها هذه الأماكن (${lost.length}): ${list(lost)}` : 'لا توجد فيها أماكن.'}`, 'حذف')) return null;
   for (const p of lost) await st.removePlace(p);
-  S.trip = { start: a, end: b }; await save(); return '';
+  S.trip = { ...S.trip, start: a, end: b }; await save(); return '';
 }
 function daySheet(date) {
   const { start, end } = S.trip, before = diffDays(start, date), after = diffDays(date, end);
@@ -361,7 +383,7 @@ function shareSheet(picked) {
 }
 
 /* ---------- تصدير PDF ---------- */
-const curSeg = () => `<div class="stack" id="pcw" style="gap:8px"><h3>عملة المبالغ</h3><div class="seg" id="pcur">${['TRY', 'SAR', 'USD'].map(k => `<button type="button" data-k="${k}" class="${k === S.ui.cur ? 'on' : ''}">${CUR[k]}</button>`).join('')}</div></div>`;
+const curSeg = () => `<div class="stack" id="pcw" style="gap:8px"><h3>عملة المبالغ</h3><div class="seg" id="pcur">${curs().map(k => `<button type="button" data-k="${k}" class="${k === S.ui.cur ? 'on' : ''}">${esc(curName(k))}</button>`).join('')}</div></div>`;
 const wireCur = (d, set) => $('#pcur', d).onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; $$('#pcur button', d).forEach(x => x.classList.toggle('on', x === b)); set(b.dataset.k); };
 async function makePdf(d, make, name) {
   const b = $('#pg', d), old = b.innerHTML; b.disabled = true; b.textContent = 'جارٍ تجهيز الملف'; $('.err', d).textContent = '';
@@ -385,29 +407,42 @@ function moneyPdfSheet() {
 }
 function importSheet() {
   const d = sheet('استيراد', `<button class="btn main" id="if">${ico('down')}اختيار ملف</button><label>أو لصق نص<textarea id="it" dir="auto" style="min-height:190px" placeholder="اليوم 1 - إسطنبول&#10;Galata Kulesi | معلم | الرابط&#10;Mandabatmaz | كافيه | الرابط&#10;&#10;اليوم 2 - إسطنبول&#10;..."></textarea></label><p class="dim">إما قائمة بهذه الصيغة، والرابط فيها اختياري، أو نص يوم منسوخ من tatil.</p><p class="err"></p><button class="btn" id="ig">متابعة بالنص</button>`);
-  const go = async t => { try { const o = !/TATIL1:|^\s*\{/.test(t) && looksLikeList(t) ? readList(t) : readText(t); if (o.type === 'backup') return await askRestore(o, d); d.close(); previewImport(o); } catch (e) { $('.err', d).textContent = e.message || 'تعذّرت قراءة الملف'; } };
+  const go = async t => { try { const o = !/TATIL1:|^\s*\{/.test(t) && looksLikeList(t) ? readList(t) : readText(t); if (o.type === 'backup') return await askRestore(readBackup(o), d, o.at); d.close(); previewImport(o); } catch (e) { $('.err', d).textContent = e.message || 'تعذّرت قراءة الملف'; } };
   $('#if', d).onclick = async () => { const [f] = await pickFiles(''); if (f) go(await f.text()); };
   $('#ig', d).onclick = () => go($('#it', d).value);
 }
-async function askRestore(o, d) {
-  const s = o.state || {}; if (!await ask('استعادة النسخة الاحتياطية؟', `فيها ${s.places?.length || 0} من الأماكن و${s.expenses?.length || 0} من المصاريف${o.at ? `، بتاريخ ${dm(iso(new Date(o.at)))}` : ''}. ستحل محل كل ما في هذا الجهاز.`, 'استعادة', !!S.trip)) return;
-  await restoreBackup(o); urls.clear(); d.close(); tab = 'plan'; render(false); toast('استُعيدت النسخة الاحتياطية'); background();
+async function askRestore(o, d, at) {
+  const li = o.trips.map(t => { const s = t.state; return `<li><strong>${esc(tripName(s.trip))}</strong>، ${s.places.length} من الأماكن و${s.expenses.length} من المصاريف${X.trips.some(x => x.id === t.id) ? ' <span class="err">(تستبدل الموجودة على هذا الجهاز)</span>' : ''}</li>`; }).join('');
+  const over = o.trips.some(t => X.trips.some(x => x.id === t.id));
+  if (!await ask('استعادة النسخة الاحتياطية؟', `${at ? `بتاريخ ${dm(iso(new Date(at)))}. ` : ''}فيها:<ul>${li}</ul>بقية رحلاتك على هذا الجهاز لا تتغير.`, 'استعادة', over)) return;
+  await restoreBackup(o); urls.clear(); d.close(); fPlan = fMoney = ''; tab = 'plan'; render(false); toast('استُعيدت النسخة الاحتياطية'); background();
 }
-function previewImport(o) {
-  const fresh = !S.trip, r = fresh ? null : tripDays(), one = o.days.length === 1;
+/* الرحلة الأنسب للملف: نفس الدولة وتواريخ متقاربة، والمفتوحة أولاً */
+function guessTrip(o) {
+  const a = o.days[0].date, b = o.days.at(-1).date, c = o.trip?.country;
+  const near = t => (!c || t.country === c) && diffDays(t.end, a) <= 14 && diffDays(b, t.start) <= 14;
+  return ([...X.trips].sort((x, y) => (y.id === X.active) - (x.id === X.active)).find(near) || { id: 'new' }).id;
+}
+async function previewImport(o, target) {
+  o.days.sort((a, b) => a.date < b.date ? -1 : 1);
+  target ||= o.list ? X.active : S.trip ? guessTrip(o) : 'new';
+  if (target !== 'new' && target !== X.active) try { await goTrip(target); } catch (e) { console.error(e); return toast('تعذّر فتح الرحلة'); }
+  const fresh = target === 'new', r = fresh ? null : tripDays(), one = o.days.length === 1, country = o.trip?.country || 'TR', otherCur = !fresh && o.trip && country !== S.trip.country;
   const lines = o.days.map(x => {
-    const v = previewDay(x), out = !fresh && !r.includes(x.date), bits = [v.added && `جديد: ${v.added}${o.list ? ` (${v.names.map(n => `<bdi>${esc(n)}</bdi>`).join('، ')})` : ''}`, v.updated && `يتحدث: ${v.updated}`].filter(Boolean);
+    const v = fresh ? { added: x.places.length, updated: 0, names: [], removed: [], kept: [] } : previewDay(x), out = !fresh && !r.includes(x.date), bits = [v.added && `جديد: ${v.added}${o.list ? ` (${v.names.map(n => `<bdi>${esc(n)}</bdi>`).join('، ')})` : ''}`, v.updated && `يتحدث: ${v.updated}`].filter(Boolean);
     return `<label class="dchk"><input type="checkbox" value="${x.date}" ${!out || one ? 'checked' : ''}><span><b>${fullDate(x.date)}</b>${x.title ? ` <bdi>${esc(x.title)}</bdi>` : ''}<br><span class="dim">${bits.join('، ') || 'بدون أماكن'}${out ? '<br>خارج أيام رحلتك، اختياره يمدد جدولك' : ''}${v.removed.length ? `<br>يُحذف من جدولك: ${v.removed.map(p => `<bdi>${esc(p.name)}</bdi>`).join('، ')}` : ''}${v.kept.length ? `<br>يبقى لأن فيه إدخالاتك: ${v.kept.map(p => `<bdi>${esc(p.name)}</bdi>`).join('، ')}` : ''}</span></span></label>`;
   }).join('');
-  const d = sheet('مراجعة قبل الاستيراد', `<p>تقييماتك وملاحظاتك وصورك ومصاريفك لا تتغير.</p>${o.noCat?.length ? `<p class="note">بدون تصنيف معروف، والجديد منها يدخل تحت «${esc((S.cats.find(c => c.id === 'other') || S.cats[0]).name)}»: ${o.noCat.map(n => `<bdi>${esc(n)}</bdi>`).join('، ')}</p>` : ''}<div>${lines}</div><p class="err"></p><button class="btn main" id="ok">استيراد الأيام المحددة</button>`);
+  const into = o.list || !X.trips.length ? '' : `<label>الاستيراد إلى<select id="to">${X.trips.map(t => `<option value="${esc(t.id)}" ${t.id === target ? 'selected' : ''}>${esc(tripName(t))}، ${fullRange(t)}</option>`).join('')}<option value="new" ${fresh ? 'selected' : ''}>رحلة جديدة: ${esc(o.trip?.name || countryName(country))}</option></select></label>`;
+  const d = sheet('مراجعة قبل الاستيراد', `${into}<p>${fresh ? `رحلة جديدة إلى ${esc(countryName(country))}. لا يتغير شيء في رحلاتك الأخرى.` : 'تقييماتك وملاحظاتك وصورك ومصاريفك لا تتغير.'}</p>${otherCur ? `<p class="note">هذا الجدول لرحلة إلى ${esc(countryName(country))}، والرحلة المختارة إلى ${esc(countryName(S.trip.country))}.</p>` : ''}${o.noCat?.length ? `<p class="note">بدون تصنيف معروف، والجديد منها يدخل تحت «${esc((S.cats.find(c => c.id === 'other') || S.cats[0]).name)}»: ${o.noCat.map(n => `<bdi>${esc(n)}</bdi>`).join('، ')}</p>` : ''}<div>${lines}</div><p class="err"></p><button class="btn main" id="ok">استيراد الأيام المحددة</button>`);
+  if (into) $('#to', d).onchange = e => { const v = e.target.value; d.close(); previewImport(o, v); };
   $('#ok', d).onclick = async () => {
     const ds = $$('input:checked', d).map(i => i.value).sort(); if (!ds.length) return $('.err', d).textContent = 'لم يُحدد أي يوم';
     const a = ds[0], b = ds.at(-1), partial = ds.length < o.days.length;
     const lo = fresh ? (partial || !o.trip ? a : o.trip.start) : S.trip.start, hi = fresh ? (partial || !o.trip ? b : o.trip.end) : S.trip.end, next = { start: a < lo ? a : lo, end: b > hi ? b : hi }, m = badRange(next.start, next.end);
     if (m) return $('.err', d).textContent = m;
     $('#ok', d).disabled = true;
-    try { await applySchedule(o, ds); S.trip = next; await save(); } catch (e) { console.error(e); $('#ok', d).disabled = false; return $('.err', d).textContent = 'تعذّر الحفظ، قد تكون مساحة الجهاز ممتلئة'; }
-    d.close(); tab = 'plan'; fPlan = ''; render(false); if (ds.length === 1) goDay(ds[0]); toast('تم الاستيراد'); background();
+    try { if (fresh) await st.createTrip({ country, name: o.trip?.name || '', ...next }); await applySchedule(o, ds); S.trip = { ...S.trip, ...next }; if (!await save()) throw Error('save'); } catch (e) { console.error(e); if (d.isConnected) { $('#ok', d).disabled = false; $('.err', d).textContent = 'تعذّر الحفظ، قد تكون مساحة الجهاز ممتلئة'; } return; }
+    d.close(); tab = 'plan'; fPlan = fMoney = ''; render(false); if (ds.length === 1) goDay(ds[0]); toast('تم الاستيراد'); background();
   };
 }
 
@@ -415,17 +450,20 @@ function previewImport(o) {
 function settings() {
   const b = S.ui.lastBackup && new Date(S.ui.lastBackup), at = new Date(S.rates.at);
   view.innerHTML = `<header class="top"><div class="wrap"><h1>الإعدادات</h1></div></header><div class="wrap">
+  <section class="set"><h2>رحلاتي</h2><button class="btn" data-a="trips">${ico('plan')}التنقل بين الرحلات (${X.trips.length})</button><button class="btn" data-a="newtrip">${ico('plus')}رحلة جديدة</button></section>
   ${st.persistent ? '' : '<div class="set"><p class="note">هذا المتصفح يمنع التخزين، لن تُحفظ الإدخالات بعد الإغلاق.</p></div>'}
   <section class="set"><h2>المشاركة</h2><p class="dim">كل الأيام أو أيام محددة.</p><button class="btn" data-a="shareall">${ico('share')}مشاركة الجدول</button><button class="btn" data-a="import">${ico('down')}استيراد يوم أو جدول أو نسخة احتياطية</button></section>
-  <section class="set"><h2>النسخة الاحتياطية</h2><p class="dim">كل شيء محفوظ على هذا الجهاز فقط، وحذف التطبيق يحذفه. النسخة تشمل المصاريف والصور والملاحظات. ${b ? `آخر نسخة: ${fullDate(iso(b))}.` : 'لم تُحفظ أي نسخة بعد.'}</p><button class="btn main" data-a="backup">حفظ نسخة احتياطية</button></section>
+  <section class="set"><h2>النسخة الاحتياطية</h2><p class="dim">كل شيء محفوظ على هذا الجهاز فقط، وحذف التطبيق يحذفه. النسخة تشمل كل رحلاتك بمصاريفها وصورها وملاحظاتها. ${b ? `آخر نسخة: ${fullDate(iso(b))}.` : 'لم تُحفظ أي نسخة بعد.'}</p><button class="btn main" data-a="backup">حفظ نسخة احتياطية</button></section>
   <section class="set"><h2>التصنيفات</h2><div>${S.cats.map(c => `<button class="item" data-a="cat" data-c="${esc(c.id)}">${cover(c)}<span class="nm">${esc(c.name)}</span><span class="dim">${catUsed(c.id) || ''}</span></button>`).join('')}</div><button class="btn" data-a="newcat">${ico('plus')}تصنيف جديد</button></section>
-  <section class="set"><h2>أسعار الصرف</h2><p class="dim">${rateLine()}. ${S.rates.manual ? 'سعر أدخلته يدوياً.' : `آخر تحديث: ${fullDate(iso(at))}.`}</p><form id="rf" class="stack"><div class="two"><label>الدولار بالليرة<input id="r1" inputmode="decimal" dir="ltr" value="${+S.rates.TRY.toFixed(4)}"></label><label>الدولار بالريال<input id="r2" inputmode="decimal" dir="ltr" value="${+S.rates.SAR.toFixed(4)}"></label></div><p class="err"></p><div class="btns"><button class="btn">تثبيت سعري</button><button type="button" class="btn" data-a="rates">تحديث من الإنترنت</button></div></form></section>
-  <section class="set"><h2>أيام الرحلة</h2><form id="tf" class="stack"><div class="two"><label>من<input type="date" id="t1" value="${S.trip.start}"></label><label>إلى<input type="date" id="t2" value="${S.trip.end}"></label></div><p class="err"></p><button class="btn">حفظ التاريخ</button></form></section></div>`;
-  $('#rf').onsubmit = async e => { e.preventDefault(); const rd = v => Number(String(v).replace(/[٠-٩]/g, c => c.charCodeAt(0) - 1632).replace(/[٫,،]/, '.')), a = rd($('#r1').value), c = rd($('#r2').value); if (!(a > 0 && c > 0)) return $('.err', e.target).textContent = 'السعر غير صحيح'; S.rates = { USD: 1, TRY: a, SAR: c, at: new Date().toISOString(), manual: true }; await save(); render(); toast('ثُبّت السعر'); };
-  $('#tf').onsubmit = async e => {
-    e.preventDefault(); const r = await setTrip($('#t1').value, $('#t2').value); if (r === null) return; if (r) return $('.err', e.target).innerHTML = r;
-    render(); toast('حُفظ التاريخ');
-  };
+  <section class="set"><h2>أسعار الصرف</h2><p class="dim">${rateLine(S.rates, S.trip.cur)}. ${S.rates.manual ? 'سعر أدخلته يدوياً.' : `آخر تحديث: ${fullDate(iso(at))}.`}</p><form id="rf" class="stack"><div class="two">${['USD', 'SAR'].includes(S.trip.cur) ? '' : `<label>الدولار بـ (${esc(curName(S.trip.cur))})<input id="r1" inputmode="decimal" dir="ltr" value="${+S.rates[S.trip.cur].toPrecision(7)}"></label>`}<label>الدولار بالريال<input id="r2" inputmode="decimal" dir="ltr" value="${+S.rates.SAR.toPrecision(7)}"></label></div><p class="err"></p><div class="btns"><button class="btn">تثبيت سعري</button><button type="button" class="btn" data-a="rates">تحديث من الإنترنت</button></div></form></section>
+  <section class="set"><h2>هذه الرحلة</h2>${tripFields(S.trip)}<button class="btn red" data-a="deltrip">${ico('trash')}حذف هذه الرحلة</button></section></div>`;
+  $('#rf').onsubmit = async e => { e.preventDefault(); const rd = i => i ? Number(String(i.value).replace(/[٠-٩]/g, c => c.charCodeAt(0) - 1632).replace(/[٫,،]/, '.')) : 1, l = S.trip.cur, a = rd($('#r1')), c = rd($('#r2')); if (!(a > 0 && c > 0)) return $('.err', e.target).textContent = 'السعر غير صحيح'; S.rates = { [l]: a, SAR: c, USD: 1, at: new Date().toISOString(), manual: true }; await save(); render(); toast('ثُبّت السعر'); };
+  wireTrip($('#nt'), async (v, err) => {
+    const cur = CUR_OF[v.country], used = cur !== S.trip.cur && S.expenses.filter(e => ![cur, 'SAR', 'USD'].includes(e.cur)).length;
+    if (used) return err.textContent = `لا يمكن تغيير العملة، يوجد ${used} من المصاريف بعملة ${curName(S.trip.cur)}. الأنسب رحلة جديدة للدولة الأخرى.`;
+    if (v.start !== S.trip.start || v.end !== S.trip.end) { const r = await setTrip(v.start, v.end); if (r === null) return; if (r) return err.innerHTML = r; }
+    st.setCountry(v.country); S.trip.name = v.name; await save(); render(); toast('حُفظت بيانات الرحلة'); background();
+  });
 }
 function catForm(c) {
   const isNew = !c, used = c ? catUsed(c.id) : 0; let color = c?.color || COLORS[4], icon = c?.icon || 'star';
@@ -452,6 +490,12 @@ view.onclick = async e => {
     case 'day': return daySheet(date);
     case 'shareday': return shareSheet([date]);
     case 'pdf': return pdfSheet();
+    case 'trips': return tripsSheet();
+    case 'newtrip': return newTripSheet();
+    case 'deltrip': {
+      if (!await ask('حذف الرحلة؟', `تُحذف رحلة <strong>${esc(tripName(S.trip))}</strong> بكل ما فيها: ${S.places.length} من الأماكن و${S.expenses.length} من المصاريف مع الصور والملاحظات. لا يمكن التراجع. بقية الرحلات لا تتغير.`, 'حذف الرحلة')) return;
+      await st.deleteTrip(X.active); urls.clear(); tab = 'plan'; fPlan = fMoney = ''; render(false); scrollTo(0, 0); toast('حُذفت الرحلة'); return background();
+    }
     case 'moneypdf': return moneyPdfSheet();
     case 'shareall': return shareSheet(tripDays());
     case 'import': return importSheet();
@@ -475,8 +519,6 @@ addEventListener('online', () => { background(); });
 
 /* ---------- البداية ---------- */
 await st.open();
-if (!S.trip && self.TATIL_SEED) { await applySchedule(readText(JSON.stringify(self.TATIL_SEED)), self.TATIL_SEED.days.map(d => d.date)); S.trip = self.TATIL_SEED.trip; await save(); }
-if (self.TATIL_SEED?.weather) S.weather = { ...self.TATIL_SEED.weather, at: new Date().toISOString() };
 render(false);
 if (S.trip && tripDays().includes(today())) document.getElementById('d' + today())?.scrollIntoView();
 if (S.trip) { background(); }

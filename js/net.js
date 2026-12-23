@@ -5,22 +5,24 @@ const get = async (u, ms = 9000) => { const c = new AbortController(), t = setTi
 
 /* ---------- أسعار الصرف ---------- */
 export async function refreshRates(force) {
-  if (!force && (S.rates.manual || Date.now() - Date.parse(S.rates.at) < 6 * 36e5)) return false;
-  let r = null;
-  try { const j = await get('https://open.er-api.com/v6/latest/USD'); r = { TRY: j.rates.TRY, SAR: j.rates.SAR }; }
-  catch { const j = await get('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.min.json'); r = { TRY: j.usd.try, SAR: j.usd.sar }; }
-  if (!(r.TRY > 0 && r.SAR > 0)) throw Error('rates');
-  S.rates = { USD: 1, ...r, at: new Date().toISOString(), manual: false }; await save(); return true;
+  const s = S, cur = s.trip.cur; if (!force && (s.rates.manual || Date.now() - Date.parse(s.rates.at) < 6 * 36e5)) return false;
+  const pick = (o, k) => ({ [cur]: o[k(cur)], SAR: o[k('SAR')] }), good = r => r[cur] > 0 && r.SAR > 0; let r = null;
+  try { r = pick((await get('https://open.er-api.com/v6/latest/USD')).rates, c => c); if (!good(r)) throw 0; }
+  catch { r = pick((await get('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.min.json')).usd, c => c.toLowerCase()); }
+  if (!good(r)) throw Error('rates');
+  if (S !== s || s.trip.cur !== cur) return false; // انتقل المستخدم إلى رحلة أخرى أثناء التحميل
+  s.rates = { ...r, USD: 1, at: new Date().toISOString(), manual: false }; await save(); return true;
 }
 
 /* ---------- صور ويكيبيديا ---------- */
+const LANG = { TR: 'tr', AZ: 'az', GE: 'ka', AM: 'hy', FR: 'fr', IT: 'it', ES: 'es', DE: 'de', AT: 'de', CH: 'de', RU: 'ru', BA: 'bs', ID: 'id', MY: 'ms', TH: 'th', JP: 'ja', KR: 'ko', CN: 'zh', GR: 'el', PT: 'pt', NL: 'nl' };
 export async function wikiSearch(q) {
   const run = async lang => {
     const j = await get(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=8&gsrsearch=${encodeURIComponent(q)}&prop=pageimages&piprop=thumbnail&pithumbsize=800&pilimit=8`);
     return Object.values(j.query?.pages || {}).sort((a, b) => a.index - b.index).filter(p => p.thumbnail && !/\.svg/i.test(p.thumbnail.source))
       .map(p => ({ title: p.title, src: p.thumbnail.source, page: `https://${lang}.wikipedia.org/?curid=${p.pageid}` }));
   };
-  const a = await run('en'); return a.length ? a : run('tr');
+  const a = await run('en'); return a.length || !LANG[S.trip.country] ? a : run(LANG[S.trip.country]);
 }
 export async function takeWiki(p, hit) {
   const r = await fetch(hit.src); if (!r.ok) throw Error(r.status);

@@ -1,5 +1,6 @@
-import { S, cat, placesOn, hasEntries, getPhoto, putPhoto, setDate, removePlace, dropPhotos, replaceAll, blank } from './store.js';
+import { S, cat, placesOn, hasEntries, getPhoto, putPhoto, setDate, removePlace, dropPhotos, putTrips, blank, X, loadTrip, save, ratesFor } from './store.js';
 import { isDate, safeUrl, norm, uid, PRE, addDays, readMapPaste } from './util.js';
+import { CUR_OF } from './countries.js';
 
 const toData = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); });
 const fromData = s => {
@@ -22,7 +23,7 @@ export async function buildSchedule(dates, withCovers) {
     }
     days.push({ date, title: S.days[date]?.title || '', places });
   }
-  return { app: 'tatil', type: 'schedule', v: 1, trip: { start: dates[0], end: dates.at(-1) }, cats: S.cats.filter(c => used.has(c.id)), days };
+  return { app: 'tatil', type: 'schedule', v: 1, trip: { start: dates[0], end: dates.at(-1), country: S.trip.country, name: S.trip.name || '' }, cats: S.cats.filter(c => used.has(c.id)), days };
 }
 export const toCode = o => { const b = new TextEncoder().encode(JSON.stringify(o)); let s = ''; b.forEach(x => s += String.fromCharCode(x)); return 'TATIL1:' + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 
@@ -39,7 +40,7 @@ export const looksLikeList = t => digits(t).split(/\r?\n/).some(l => DAY.test(ti
 const digits = t => String(t).replace(/[٠-٩]/g, c => c.charCodeAt(0) - 1632);
 const tidy = l => l.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069*]/g, '').trim();
 export function readList(text) {
-  if (!S.trip) throw Error('يلزم إنشاء الجدول أولاً: تاريخ البداية والنهاية ثم «بدء جدول فارغ»، وبعدها لصق القائمة من الإعدادات');
+  if (!S.trip) throw Error('يلزم إنشاء الجدول أولاً: الدولة والتواريخ ثم «بدء الرحلة»، وبعدها لصق القائمة من الإعدادات');
   const days = new Map(), noCat = []; let day = null, last = null;
   for (const raw of String(text).slice(0, 200000).split(/\r?\n/)) {
     const line = tidy(raw); if (!line) continue;
@@ -72,7 +73,7 @@ export function readText(text) {
     else o = JSON.parse(text);
   } catch { throw Error('الملف أو النص غير مكتمل، أو ليس من tatil'); }
   if (o?.app !== 'tatil') throw Error('هذا الملف ليس من تطبيق tatil');
-  if (o.v !== 1) throw Error('الملف من نسخة أحدث من التطبيق. حدّث التطبيق ثم أعد المحاولة');
+  if (o.v !== 1 && !(o.v === 2 && o.type === 'backup')) throw Error('الملف من نسخة أحدث من التطبيق. حدّث التطبيق ثم أعد المحاولة');
   if (o.type === 'backup') return o;
   if (o.type !== 'schedule' || !Array.isArray(o.days)) throw Error('نوع الملف غير معروف');
   return clean(o);
@@ -89,7 +90,7 @@ function clean(o) {
   }));
   if (!days.length) throw Error('لا توجد أيام في هذا الملف');
   const t = o.trip;
-  return { type: 'schedule', trip: t && isDate(t.start) && isDate(t.end) && t.start <= t.end ? { start: t.start, end: t.end } : null, cats: (Array.isArray(o.cats) ? o.cats : []).slice(0, 60).map(cleanCat), days };
+  return { type: 'schedule', trip: t && isDate(t.start) && isDate(t.end) && t.start <= t.end ? { start: t.start, end: t.end, country: CUR_OF[t.country] ? t.country : 'TR', name: str(t.name, 40) } : null, cats: (Array.isArray(o.cats) ? o.cats : []).slice(0, 60).map(cleanCat), days };
 }
 
 const findLocal = (inc, date) => S.places.find(p => p.id === inc.id) || S.places.find(p => p.date === date && norm(p.name) === norm(inc.name));
@@ -136,27 +137,35 @@ export async function applySchedule(file, dates) {
 
 /* ---------- نسخة احتياطية كاملة ---------- */
 export async function buildBackup() {
-  const parts = [`{"app":"tatil","type":"backup","v":1,"at":"${new Date().toISOString()}","state":${JSON.stringify({ ...S, weather: undefined })},"photos":[`];
-  const ids = S.places.flatMap(p => [...p.photos, p.cover?.id]).filter(Boolean); let first = true;
+  await save(); const trips = []; for (const t of X.trips) trips.push({ id: t.id, state: { ...await loadTrip(t.id), weather: undefined } });
+  const parts = [`{"app":"tatil","type":"backup","v":2,"at":"${new Date().toISOString()}","active":${JSON.stringify(X.active)},"trips":${JSON.stringify(trips)},"photos":[`];
+  const ids = trips.flatMap(t => t.state.places).flatMap(p => [...p.photos, p.cover?.id]).filter(Boolean); let first = true;
   for (const id of ids) { const b = await getPhoto(id); if (!b) continue; parts.push((first ? '' : ',') + JSON.stringify([id, await toData(b)])); first = false; }
   parts.push(']}');
   return new Blob(parts, { type: 'application/json' });
 }
-export async function restoreBackup(o) {
-  const s = o.state, b = blank();
+/* نسخ الإصدار الأول فيها رحلة واحدة، هي نفسها التي صارت t1 */
+const rawTrips = o => o.v === 2 ? (Array.isArray(o.trips) ? o.trips : []) : [{ id: 't1', state: o.state }];
+export function readBackup(o) {
+  const photos = (Array.isArray(o.photos) ? o.photos : []).map(x => [str(x?.[0], 60), fromData(x?.[1])]).filter(x => x[0] && x[1]), has = new Set(photos.map(x => x[0]));
+  const trips = rawTrips(o).map(t => ({ id: str(t?.id, 60), state: cleanState(t?.state, has, o.at) })).filter(t => t.id);
+  if (!trips.length) throw Error('النسخة الاحتياطية غير مكتملة');
+  return { trips, photos, active: o.active };
+}
+export const restoreBackup = b => putTrips(b.trips, b.photos, b.active);
+function cleanState(s, has, at) {
   if (!s || !Array.isArray(s.places) || !Array.isArray(s.expenses) || !Array.isArray(s.cats) || !s.cats.length || !isDate(s.trip?.start) || !isDate(s.trip?.end)) throw Error('النسخة الاحتياطية غير مكتملة');
-  const photos = (o.photos || []).map(([id, d]) => [str(id, 60), fromData(d)]).filter(x => x[0] && x[1]);
-  const has = new Set(photos.map(x => x[0]));
+  const country = CUR_OF[s.trip.country] ? s.trip.country : 'TR', cur = CUR_OF[country], b = blank(cur);
   const places = s.places.filter(p => p && isDate(p.date) && str(p.name, 120)).map(p => ({
     id: str(p.id, 60), date: p.date, name: str(p.name, 120), cat: str(p.cat, 60), url: safeUrl(p.url), info: str(p.info, 2000), notes: str(p.notes, 20000),
     rating: Number.isInteger(p.rating) && p.rating >= 1 && p.rating <= 10 ? p.rating : null, photos: (p.photos || []).filter(i => has.has(i)).slice(0, 5),
     cover: p.cover && has.has(p.cover.id) ? { id: p.cover.id, credit: safeUrl(p.cover.credit) } : null, wiki: !!p.wiki,
   }));
-  const ids = new Set(places.map(p => p.id)), okCur = c => ['TRY', 'USD', 'SAR'].includes(c);
+  const ids = new Set(places.map(p => p.id)), okCur = c => [cur, 'USD', 'SAR'].includes(c);
   const expenses = s.expenses.filter(e => e && Number.isFinite(e.amount) && okCur(e.cur) && (e.date === PRE || isDate(e.date))).map(e => ({
     id: str(e.id, 60) || uid(), date: e.date, placeId: ids.has(e.placeId) ? e.placeId : null, title: str(e.title, 120), amount: e.amount, cur: e.cur, cat: str(e.cat, 60) || null }));
   const days = {}; for (const [d, v] of Object.entries(s.days || {})) if (isDate(d)) days[d] = { title: str(v?.title, 60) };
-  const r = s.rates || {}, okR = r.TRY > 0 && r.SAR > 0;
-  await replaceAll({ ...b, trip: { start: s.trip.start, end: s.trip.end }, days, cats: s.cats.map(cleanCat), places, expenses,
-    rates: okR ? { USD: 1, TRY: +r.TRY, SAR: +r.SAR, at: str(r.at, 40), manual: !!r.manual } : b.rates, ui: { cur: okCur(s.ui?.cur) ? s.ui.cur : 'TRY', lastBackup: str(o.at, 40) } }, photos);
+  const r = s.rates || {};
+  return { ...b, trip: { start: s.trip.start, end: s.trip.end, country, cur, name: str(s.trip.name, 40) }, days, cats: s.cats.map(cleanCat), places, expenses,
+    rates: r[cur] > 0 && r.SAR > 0 ? { [cur]: +r[cur], SAR: +r.SAR, USD: 1, at: str(r.at, 40), manual: !!r.manual } : ratesFor(cur), ui: { cur: okCur(s.ui?.cur) ? s.ui.cur : cur, lastBackup: str(at, 40) } };
 }

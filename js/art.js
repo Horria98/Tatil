@@ -25,13 +25,13 @@ const P = {
   plan: '<path d="M4 6h16v14H4zM4 10.500h16M8 3.500V7M16 3.500V7"/>', wallet: '<path d="M4 7h16v12H4zM4 7l11-3.500V7M20 11h-4.500a2 2 0 0 0 0 4H20"/>',
   gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   edit: '<path d="m4 20 1-4L16 5l3 3L8 19z"/>', trash: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', move: '<path d="M8 4v16M4.5 16.5 8 20l3.5-3.500M16 20V4M12.5 7.5 16 4l3.5 3.5"/>',
-  camera: '<path d="M4 8h4l1.5-2.500h5L16 8h4v11H4z"/><circle cx="12" cy="13" r="3.3"/>', down: '<path d="M12 4v11M8 11.500l4 4 4-4M5 20h14"/>', pdf: '<path d="M6 3h8l5 5v13H6zM14 3v5h5M9 12.5h7M9 16.5h7"/>', copy: '<path d="M9 9h11v11H9zM15 9V4H4v11h5"/>',
+  camera: '<path d="M4 8h4l1.5-2.500h5L16 8h4v11H4z"/><circle cx="12" cy="13" r="3.3"/>', down: '<path d="M12 4v11M8 11.500l4 4 4-4M5 20h14"/>', chev: '<path d="m7 10 5 5 5-5"/>', pdf: '<path d="M6 3h8l5 5v13H6zM14 3v5h5M9 12.5h7M9 16.5h7"/>', copy: '<path d="M9 9h11v11H9zM15 9V4H4v11h5"/>',
 };
 export const CAT_ICONS = ['food', 'cafe', 'hotel', 'museum', 'landmark', 'nature', 'shop', 'star', 'car', 'ferry', 'ticket', 'heart'];
 export const COLORS = ['#c23b27', '#8a5434', '#234fa8', '#6c4a9c', '#0b7f88', '#3a7a48', '#b2356b', '#53636f'];
 export const ico = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n] || P.star}</svg>`;
 
-export const skyline = `<svg class="sky" viewBox="0 0 800 240" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+const skyline = `<svg class="sky" viewBox="0 0 800 240" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
 <defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#14357d"/><stop offset="1" stop-color="#2f7fae"/></linearGradient>
 <linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1d8f9c"/><stop offset="1" stop-color="#0c5c74"/></linearGradient></defs>
 <path fill="url(#sg)" d="M0 0h800v240H0z"/>
@@ -46,3 +46,17 @@ export const skyline = `<svg class="sky" viewBox="0 0 800 240" preserveAspectRat
 <g fill="none" stroke="#a9dfe2" stroke-width="2" stroke-linecap="round" opacity=".6"><path d="M40 215h50M150 226h34M270 208h60M480 224h56M620 210h40M700 228h50"/></g>
 <g><path fill="#c23b27" d="M376 217h92l-9 13h-73z"/><path fill="#fff" d="M388 206h66v11h-66zM398 197h44v9h-44z"/><path fill="#c23b27" d="M415 185h11v12h-11z"/><path fill="#14357d" d="M394 209h6v4h-6zM405 209h6v4h-6zM416 209h6v4h-6zM427 209h6v4h-6zM438 209h6v4h-6z"/></g>
 <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M500 150q5-5 8 0 4-5 8 0M180 128q5-5 8 0 4-5 8 0M530 128q4-4 7 0 3-4 7 0"/></g></svg>`;
+
+/* مشهد عام لبقية الدول */
+const scene = `<svg class="sky" viewBox="0 0 800 240" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+<defs><linearGradient id="sg2" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#14357d"/><stop offset="1" stop-color="#3b8fb8"/></linearGradient><linearGradient id="wg2" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1d8f9c"/><stop offset="1" stop-color="#0c5c74"/></linearGradient></defs>
+<path fill="url(#sg2)" d="M0 0h800v240H0z"/><circle cx="318" cy="66" r="24" fill="#f6efdc"/>
+<g fill="#fff" opacity=".75"><circle cx="70" cy="40" r="1.7"/><circle cx="160" cy="75" r="1.3"/><circle cx="410" cy="34" r="1.6"/><circle cx="560" cy="26" r="1.7"/><circle cx="640" cy="58" r="1.4"/><circle cx="742" cy="36" r="1.7"/></g>
+<path fill="#5a9fc4" d="M0 192l110-70 60 38 90-66 110 74 80-50 90 56 110-72 150 90z"/>
+<path fill="#1d5590" d="M150 192l130-92 60 44 40-28 110 76zM470 192l110-66 120 66z"/><path fill="#fff" d="M280 100l-34 24 16 3 14-8 12 12 14-9 10 2zM580 126l-24 14 14 3 10-6 12 7 12-4z"/>
+<g fill="#102c66"><path d="M0 192v-14c60-16 130-16 210 4 90-10 190-12 290 2 100-12 200-12 300-6v14z"/><path d="M232 184l12-34 12 34zM252 186l10-28 10 28zM470 186l11-32 11 32zM490 187l8-24 8 24z"/></g>
+<path fill="url(#wg2)" d="M0 191h800v49H0z"/><g fill="none" stroke="#a9dfe2" stroke-width="2" stroke-linecap="round" opacity=".6"><path d="M40 215h50M150 226h34M270 208h60M480 224h56M620 210h40M700 228h50"/></g>
+<path fill="#c23b27" d="M388 217h70l-10 12h-50z"/><path fill="#fff" d="M421 158v55h-30zM426 170l24 43h-24z"/>
+<g transform="translate(362 128) rotate(-12) scale(.8)"><path fill="#fff" d="M0 6c0-4 6-6 12-6h48c8 0 14 3 14 6s-6 6-14 6H12C6 12 0 10 0 6zM30 8h16L30 28h-8zM32 3h12L34-12h-7zM2 4l-6-14h7l9 11z"/></g>
+<path stroke="#fff" stroke-width="2" stroke-dasharray="5 7" opacity=".6" fill="none" d="M292 146q34-3 64-12"/></svg>`;
+export const skyFor = country => country === 'TR' ? skyline : scene;

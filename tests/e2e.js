@@ -17,7 +17,7 @@ let n = 0; const ok = (c, m) => { assert(c, m); n++; console.log('ok  ' + m); },
     await c.route('https://geocoding-api.open-meteo.com/**', r => r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { results: [{ name: 'بورصة', country: 'تركيا', latitude: 40.19559, longitude: 29.06013 }] } }));
     const p = await c.newPage(); p.on('pageerror', e => errs.push(String(e))); p.on('console', m => m.type() === 'error' && errs.push(m.text())); await p.goto(base); await p.waitForSelector('#view > *'); const k = p.click.bind(p); p.click = async (...a) => { await k(...a); await p.waitForTimeout(90); }; return p;
   };
-  const start = async (p, a = '2030-12-31', z = '2031-01-18') => { await p.fill('#t1', a); await p.fill('#t2', z); await p.click('text=بدء جدول فارغ'); await p.waitForSelector('.day'); };
+  const start = async (p, a = '2030-12-31', z = '2031-01-18') => { await p.fill('#t1', a); await p.fill('#t2', z); await p.selectOption('#tc', 'TR'); await p.click('text=بدء الرحلة'); await p.waitForSelector('.day'); };
   const add = async (p, day, name, c, url = '') => { await p.click(`#d${day} .dayh [data-a=add]`); await p.fill('#pu', url); await p.fill('#pm', name); await p.selectOption('#pc', c); await p.click('dialog .btn.main'); await p.waitForSelector('dialog', { state: 'detached' }); };
   const names = (p, d) => p.$$eval(`#d${d} .row h3`, x => x.map(e => e.textContent));
   const openP = (p, name) => p.click(`.row .open:has-text("${name}")`), close = async p => { await p.locator('dialog [data-close]').last().click(); await p.waitForTimeout(80); };
@@ -86,7 +86,7 @@ let n = 0; const ok = (c, m) => { assert(c, m); n++; console.log('ok  ' + m); },
   const evil = JSON.stringify({ app: 'tatil', type: 'schedule', v: 1, trip: null, cats: [{ id: 'z"><img src=x onerror=window.pwn=1>', name: '<img src=x onerror=window.pwn=1>', color: 'red;"', icon: 'x' }], days: [{ date: '2031-01-10', places: [{ id: 'q"><img src=x onerror=window.pwn=1>', name: '<img src=x onerror=window.pwn=1>', cat: 'z"><img src=x onerror=window.pwn=1>', url: 'javascript:window.pwn=1' }] }] });
   await imp(C, evil); await C.click('#ok'); await C.waitForTimeout(300); await openP(C, 'onerror'); await C.waitForTimeout(200); ok(!await C.evaluate(() => window.pwn) && !await C.$('a[href^="javascript"]'), 'ملف خبيث لا ينفذ شيئاً'); await close(C);
   // تقليص التاريخ
-  await A.click('[data-tab=set]'); await A.fill('#t1', '2031-01-02'); await A.click('#tf .btn'); ok(await A.isVisible('text=يلزم نقلها أو حذفها'), 'لا تضيع إدخالات عند تغيير التاريخ');
+  await A.click('[data-tab=set]'); await A.fill('#t1', '2031-01-02'); await A.click('#nt .btn'); ok(await A.isVisible('text=يلزم نقلها أو حذفها'), 'لا تضيع إدخالات عند تغيير التاريخ');
   // حفظ دائم وبدون إنترنت
   await A.evaluate(() => navigator.serviceWorker.ready); await A.waitForTimeout(300); await A.context().setOffline(true); srv.closeAllConnections(); await A.reload(); await A.waitForSelector('.day'); eq((await names(A, D2)).length, 3, 'يعمل بدون إنترنت وبياناته محفوظة'); await A.context().setOffline(false);
   await A.evaluate(() => scrollTo(0, 0)); await A.waitForTimeout(200); if (process.env.SHOTS) await A.screenshot({ path: `${out}/home.png` });

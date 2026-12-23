@@ -1,11 +1,10 @@
 /* مولّد PDF: كل صفحة تُرسم على canvas (المتصفح يتكفل بتشكيل العربية) ثم تُضم كصورة، مع روابط خرائط قابلة للضغط. يعمل بدون إنترنت */
-import { S, cat, place, placesOn, placeExpenses, getPhoto } from './store.js';
-import { PRE, range, diffDays, dm, fullDate, num, convert, mapUrl } from './util.js';
-import { ico, skyline } from './art.js';
+import { S, cat, place, placesOn, placeExpenses, getPhoto, tripName } from './store.js';
+import { PRE, range, diffDays, dm, fullDate, amount, curDir, rateLine, convert, mapUrl } from './util.js';
+import { ico, skyFor } from './art.js';
 
 const PW = 595, PH = 842, M = 40, R = PW - M, BOTTOM = PH - 46, K = 2.6;
 const C = { ink: '#10233f', dim: '#55677c', line: '#d9e3e8', blue: '#14357d', teal: '#0b7f88', soft: '#eef4f6' };
-const amount = (n, c) => c === 'SAR' ? `${num(n)} ريال` : c === 'USD' ? `$${num(n)}` : `${num(n)} ₺`;
 /* أي نص فيه عربي يُكتب من اليمين، حتى لو بدأ باسم تركي */
 const dirOf = t => /[\u0590-\u08ff\ufb1d-\ufefc]/.test(t) || !/\p{L}/u.test(t) ? 'rtl' : 'ltr';
 
@@ -64,7 +63,7 @@ class Doc {
   async tile(color, icon, x, y, s) { const im = await iconImage(icon); await this.box(x, y, s, s, s * .22, c => { c.fillStyle = color; c.fillRect(x, y, s, s); if (im) c.drawImage(im, x + s * .2, y + s * .2, s * .6, s * .6); }); }
   async cover(title, lines) {
     const c = this.c, h = 178; c.fillStyle = C.blue; c.fillRect(0, 0, PW, h);
-    const im = await svgImage(skyline.replace('<svg class="sky"', '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="480"'), 's'); if (im) c.drawImage(im, 0, 0, PW, h);
+    const im = await svgImage(skyFor(S.trip.country).replace('<svg class="sky"', '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="480"'), 's'); if (im) c.drawImage(im, 0, 0, PW, h);
     this.text('tatil', R, 18, { size: 30, w: 700, color: '#fff' }); this.text(title, R, 56, { size: 15, w: 600, color: '#fff' });
     lines.forEach((l, i) => this.text(l, R, 80 + i * 17, { size: 10.5, color: '#fff' })); this.y = h + 22;
   }
@@ -92,7 +91,7 @@ function write(pages, iw, ih) {
 
 const fonts = async () => { try { await Promise.all([400, 600, 700].map(w => document.fonts.load(`${w} 16px Readex`, 'جدول tatil ığş ₺'))); } catch { } };
 const sum = (l, c) => l.reduce((s, e) => s + convert(e.amount, e.cur, c, S.rates), 0);
-const rateText = () => `سعر الصرف: الدولار = ${num(S.rates.TRY)} ليرة، والريال = ${num(S.rates.TRY / S.rates.SAR)} ليرة`;
+const rateText = () => `سعر الصرف: ${rateLine(S.rates, S.trip.cur)}`;
 const sortDates = l => l.sort((a, b) => a === b ? 0 : a === PRE ? -1 : b === PRE ? 1 : a < b ? -1 : 1);
 
 async function dayHead(d, date, left) {
@@ -105,8 +104,8 @@ async function dayHead(d, date, left) {
 /* سطر مصروف: الوصف يميناً، ثم الأصلي، ثم المحوّل يساراً */
 async function expenseLine(d, label, e, cur, x) {
   const dir = dirOf(label), lines = d.wrap(label, 10.5, 400, x - M - 185); await d.need(lines.length * 17);
-  d.text(amount(convert(e.amount, e.cur, cur, S.rates), cur), M, d.y, { size: 10.5, w: 600, align: 'left', dir: cur === 'SAR' ? 'rtl' : 'ltr' });
-  if (e.cur !== cur) d.text(amount(e.amount, e.cur), M + 95, d.y, { size: 9.5, color: C.dim, align: 'left', dir: e.cur === 'SAR' ? 'rtl' : 'ltr' });
+  d.text(amount(convert(e.amount, e.cur, cur, S.rates), cur), M, d.y, { size: 10.5, w: 600, align: 'left', dir: curDir(cur) });
+  if (e.cur !== cur) d.text(amount(e.amount, e.cur), M + 95, d.y, { size: 9.5, color: C.dim, align: 'left', dir: curDir(e.cur) });
   for (const l of lines) { d.text(l, x, d.y, { size: 10.5, dir }); d.y += 17; }
 }
 const span = ds => ds.length === 1 ? fullDate(ds[0]) : `${dm(ds[0])} إلى ${dm(ds.at(-1))}`;
@@ -115,7 +114,7 @@ const span = ds => ds.length === 1 ? fullDate(ds[0]) : `${dm(ds[0])} إلى ${dm
 export async function planPdf(dates, mode, cur, onPage) {
   await fonts(); dates = [...dates].sort(); const full = mode !== 'places', money = mode === 'all', whole = dates.length === range(S.trip.start, S.trip.end).length;
   const d = new Doc('tatil، جدول الرحلة', onPage), count = dates.reduce((s, x) => s + placesOn(x).length, 0);
-  await d.cover('جدول الرحلة', [span(dates), `الأيام: ${dates.length}، الأماكن: ${count}`]);
+  await d.cover(`جدول رحلة ${tripName(S.trip)}`, [span(dates), `الأيام: ${dates.length}، الأماكن: ${count}`]);
   if (money) { await d.para(rateText(), R, R - M, { size: 9.5, color: C.dim }); d.y += 8; }
   let total = 0;
   for (const date of dates) {
@@ -127,7 +126,7 @@ export async function planPdf(dates, mode, cur, onPage) {
       const top = d.y; if (!await d.photo(p.cover?.id, R - T, top, T, T, 9)) await d.tile(c.color, c.icon, R - T, top, T);
       names.forEach((l, i) => d.text(l, x, top + 2 + i * 19, { size: 12.5, w: 600 })); d.y = top + 2 + names.length * 19;
       d.text(c.name + (full && p.rating ? `، التقييم ${p.rating} من 10` : ''), x, d.y, { size: 10, color: C.dim });
-      const lt = 'فتح في قوقل ماب', lw = d.width(lt, 9.5, 600); d.text(lt, M, top + 5, { size: 9.5, w: 600, color: C.teal, align: 'left' }); d.link(M - 4, top, lw + 8, 22, mapUrl(p, S.days[date]?.title));
+      const lt = 'فتح في قوقل ماب', lw = d.width(lt, 9.5, 600); d.text(lt, M, top + 5, { size: 9.5, w: 600, color: C.teal, align: 'left' }); d.link(M - 4, top, lw + 8, 22, mapUrl(p, S.days[date]?.title, S.trip.country));
       d.y = Math.max(d.y + 18, top + T + 4);
       if (full) {
         if (p.info) await d.para(p.info, x, x - M, { size: 10.5, color: C.dim });
@@ -146,14 +145,14 @@ export async function planPdf(dates, mode, cur, onPage) {
   if (money) {
     const extra = whole ? S.expenses.filter(e => !dates.includes(e.date)) : [];
     for (const date of sortDates([...new Set(extra.map(e => e.date))])) { const es = extra.filter(e => e.date === date); total += sum(es, cur); await dayHead(d, date, amount(sum(es, cur), cur)); for (const e of es) await expenseLine(d, [e.placeId && place(e.placeId)?.name, e.title].filter(Boolean).join('، ') || 'مصروف', e, cur, R); d.y += 18; }
-    await d.need(44); d.c.fillStyle = C.soft; d.c.fillRect(M, d.y, R - M, 36); d.text(whole ? 'إجمالي مصاريف الرحلة' : 'إجمالي مصاريف الأيام المحددة', R - 12, d.y + 10, { size: 13, w: 600 }); d.text(amount(total, cur), M + 12, d.y + 10, { size: 13, w: 600, align: 'left', dir: cur === 'SAR' ? 'rtl' : 'ltr' }); d.y += 36;
+    await d.need(44); d.c.fillStyle = C.soft; d.c.fillRect(M, d.y, R - M, 36); d.text(whole ? 'إجمالي مصاريف الرحلة' : 'إجمالي مصاريف الأيام المحددة', R - 12, d.y + 10, { size: 13, w: 600 }); d.text(amount(total, cur), M + 12, d.y + 10, { size: 13, w: 600, align: 'left', dir: curDir(cur) }); d.y += 36;
   }
   return d.done();
 }
 
 export async function moneyPdf(cur, onPage) {
-  await fonts(); const all = S.expenses, d = new Doc('tatil، مصاريف الرحلة', onPage), ltr = cur === 'SAR' ? 'rtl' : 'ltr', T = sum(all, cur);
-  await d.cover('مصاريف الرحلة', [`${dm(S.trip.start)} إلى ${dm(S.trip.end)}`, `عدد المصاريف: ${all.length}`]);
+  await fonts(); const all = S.expenses, d = new Doc('tatil، مصاريف الرحلة', onPage), ltr = curDir(cur), T = sum(all, cur);
+  await d.cover(`مصاريف رحلة ${tripName(S.trip)}`, [`${dm(S.trip.start)} إلى ${dm(S.trip.end)}`, `عدد المصاريف: ${all.length}`]);
   d.text('الإجمالي', R, d.y, { size: 12, color: C.dim }); d.text(amount(T, cur), R, d.y + 18, { size: 26, w: 600, dir: ltr }); d.y += 56;
   await d.para(rateText(), R, R - M, { size: 9.5, color: C.dim }); d.y += 14;
   const by = new Map(); for (const e of all) { const k = (e.placeId ? place(e.placeId)?.cat : e.cat) || ''; by.set(k, (by.get(k) || 0) + sum([e], cur)); }
