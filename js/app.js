@@ -3,6 +3,7 @@ import { S, save, cat, place, placesOn, placeExpenses, hasEntries, expenseCat, c
 import { uid, esc, PRE, today, range, addDays, diffDays, weekday, dm, fullDate, parseAmount, CUR, num, money, convert, mapUrl, readMapPaste, safeUrl, isDate, iso } from './util.js';
 import { buildSchedule, toCode, readText, readList, looksLikeList, previewDay, applySchedule, buildBackup, restoreBackup } from './share.js';
 import { refreshRates, wikiSearch, takeWiki, autoCovers, loadWeather, findCity } from './net.js';
+import { planPdf, moneyPdf } from './pdf.js';
 import { ico, skyline, CAT_ICONS, COLORS } from './art.js';
 
 const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)];
@@ -89,7 +90,7 @@ function plan() {
   const count = rem > 0 ? `باقي<b>${rem}</b>${rem > 10 || rem === 1 ? 'يوم' : 'أيام'}` : inTrip ? 'آخر يوم' : '';
   view.innerHTML = `<div class="hd"><header class="hero">${skyline}<div class="wrap"><div><h1 dir="ltr">tatil</h1><p><strong>${fullDate(t)}</strong></p><p>${inTrip ? `اليوم ${dayNo(t)} من ${ds.length}` : `${dm(S.trip.start)} إلى ${dm(S.trip.end)}`}</p></div><div class="count">${count}</div></div></header><div class="wx">${weatherHtml()}</div></div>
   <div class="bar"><div class="strip">${ds.map(d => `<button class="chip ${d === t ? 'now' : ''}" data-day="${d}" aria-label="${fullDate(d)}">${dm(d).split(' ')[1]}<b>${dm(d).split(' ')[0]}</b></button>`).join('')}</div>${filters(fPlan)}</div>
-  <div class="wrap">${ds.map(d => {
+  <div class="wrap">${fPlan ? '' : `<div class="acts"><button class="btn" data-a="shareall">${ico('share')}مشاركة الجدول</button><button class="btn" data-a="pdf">${ico('pdf')}تصدير PDF</button></div>`}${ds.map(d => {
     const ps = placesOn(d).filter(p => !fPlan || p.cat === fPlan); if (fPlan && !ps.length) return '';
     return `<section class="day" id="d${d}" data-day="${d}"><div class="dayh"><div class="dn">${dayNo(d)}</div><button class="t" data-a="day"><h2 class="nm">${esc(S.days[d]?.title || fullDate(d))}</h2>${S.days[d]?.title ? `<span class="dim">${fullDate(d)}</span>` : ''}</button><button class="ib" data-a="shareday" aria-label="مشاركة هذا اليوم">${ico('share')}</button><button class="ib" data-a="add" aria-label="إضافة مكان">${ico('plus')}</button></div>
     <div class="list" data-list="${d}">${ps.map(row).join('')}</div>${placesOn(d).length ? '' : `<button class="empty" data-a="add">إضافة أول مكان لهذا اليوم</button>`}</section>`;
@@ -170,7 +171,7 @@ const inFilter = e => !fMoney || (fMoney === '-' ? !e.placeId : expenseCat(e) ==
 function moneyView() {
   const c = S.ui.cur, list = S.expenses.filter(inFilter), dates = [...new Set(list.map(e => e.date))].sort((a, b) => a === PRE ? -1 : b === PRE ? 1 : a < b ? -1 : 1);
   const label = fMoney === '-' ? 'مصاريف بدون مكان' : fMoney ? `مصاريف: ${esc(cat(fMoney).name)}` : 'إجمالي مصاريف الرحلة';
-  view.innerHTML = `<header class="sum"><div class="wrap"><p>${label}</p><div class="big">${money(total(list), c)}</div><p>${rateLine()}</p></div></header>
+  view.innerHTML = `<header class="sum"><div class="wrap">${S.expenses.length ? `<button class="btn exp" data-a="moneypdf">${ico('pdf')}تصدير PDF</button>` : ''}<p>${label}</p><div class="big">${money(total(list), c)}</div><p>${rateLine()}</p></div></header>
   <div class="bar"><div class="wrap"><div class="seg" style="margin-bottom:0">${['TRY', 'SAR', 'USD'].map(k => `<button data-cur="${k}" class="${k === c ? 'on' : ''}">${CUR[k]}</button>`).join('')}</div></div><div style="height:10px"></div>${filters(fMoney, `<button class="f ${fMoney === '-' ? 'on' : ''}" data-f="-">${ico('wallet')}بدون مكان</button>`)}</div>
   <div class="wrap">${dates.map(d => {
     const es = list.filter(e => e.date === d), groups = new Map(); es.forEach(e => { const k = e.placeId || e.id; groups.set(k, [...(groups.get(k) || []), e]); });
@@ -328,21 +329,59 @@ function daySheet(date) {
   });
 }
 const canShareFile = f => { try { return !!navigator.canShare?.({ files: [f] }); } catch { return false; } };
-async function sendFile(blob, name) {
-  let f = new File([blob], name + '.json', { type: 'application/json' });
-  if (!canShareFile(f)) f = new File([blob], name + '.txt', { type: 'text/plain' });
+async function sendFile(blob, name, ext = 'json') {
+  let f = new File([blob], `${name}.${ext}`, { type: blob.type });
+  if (!canShareFile(f) && ext === 'json') f = new File([blob], name + '.txt', { type: 'text/plain' });
   if (canShareFile(f)) try { await navigator.share({ files: [f] }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
-  const a = document.createElement('a'), u = URL.createObjectURL(blob); a.href = u; a.download = name + '.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 6e4); return true;
+  const a = document.createElement('a'), u = URL.createObjectURL(blob); a.href = u; a.download = `${name}.${ext}`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 6e4); return true;
 }
-async function shareSheet(dates, title) {
-  const n = dates.reduce((s, x) => s + placesOn(x).length, 0);
-  const d = sheet(title, `<p>عدد الأماكن: ${n}. تُرسل الأسماء والروابط والترتيب والمعلومات فقط، بدون تقييمك وملاحظاتك وصورك ومصاريفك.</p>
+/* اختيار يوم أو أكثر */
+const dayPicker = () => `<div class="stack" style="gap:8px"><div class="sec"><h3 id="dc"></h3><button type="button" class="btn" id="da"></button></div><div class="dpick">${tripDays().map(x => `<button type="button" data-d="${x}" aria-label="اليوم ${dayNo(x)}، ${fullDate(x)}">${dm(x).split(' ')[1]}<b>${dm(x).split(' ')[0]}</b></button>`).join('')}</div></div>`;
+function wireDays(d, picked, onChange) {
+  const all = tripDays(), sel = new Set(picked);
+  const draw = () => { $$('.dpick button', d).forEach(b => { const on = sel.has(b.dataset.d); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); $('#dc', d).textContent = sel.size === all.length ? `كل الأيام (${all.length})` : `الأيام المحددة: ${sel.size}`; $('#da', d).textContent = sel.size === all.length ? 'إلغاء الكل' : 'تحديد الكل'; onChange(all.filter(x => sel.has(x))); };
+  $('.dpick', d).onclick = e => { const b = e.target.closest('[data-d]'); if (!b) return; sel.has(b.dataset.d) ? sel.delete(b.dataset.d) : sel.add(b.dataset.d); draw(); };
+  $('#da', d).onclick = () => { if (sel.size === all.length) sel.clear(); else all.forEach(x => sel.add(x)); draw(); }; draw();
+}
+function shareSheet(picked) {
+  const d = sheet('مشاركة الجدول', `${dayPicker()}<p class="dim" id="sn"></p>
    <button class="btn main" id="sf" disabled>${ico('share')}إرسال ملف (AirDrop أو واتساب)</button><button class="btn" id="sc" disabled>${ico('copy')}نسخ كنص</button>
    <div class="note">الطرف الآخر: يحفظ الملف في «الملفات»، ثم من التطبيق: الإعدادات، استيراد. أو ينسخ النص ويلصقه هناك.</div>`);
-  const file = new Blob([JSON.stringify(await buildSchedule(dates, true))], { type: 'application/json' }), code = toCode(await buildSchedule(dates, false));
-  $('#sf', d).disabled = $('#sc', d).disabled = false;
-  $('#sf', d).onclick = () => sendFile(file, dates.length === 1 ? `tatil-${dates[0]}` : 'tatil-schedule');
+  let turn = 0, file, code, name;
+  /* يُجهّز الملف مسبقاً لأن آيفون يشترط أن تفتح المشاركة مباشرة بعد الضغط */
+  wireDays(d, picked, async ds => {
+    const me = ++turn, n = ds.reduce((s, x) => s + placesOn(x).length, 0); $('#sf', d).disabled = $('#sc', d).disabled = true;
+    $('#sn', d).textContent = n ? `عدد الأماكن: ${n}. تُرسل الأسماء والروابط والترتيب والمعلومات فقط، بدون تقييمك وملاحظاتك وصورك ومصاريفك.` : ds.length ? 'لا توجد أماكن في الأيام المحددة.' : 'يلزم تحديد يوم واحد على الأقل.';
+    if (!n) return; await new Promise(r => setTimeout(r, 150)); if (me !== turn) return;
+    const f = new Blob([JSON.stringify(await buildSchedule(ds, true))], { type: 'application/json' }), t = toCode(await buildSchedule(ds, false)); if (me !== turn) return;
+    file = f; code = t; name = ds.length === 1 ? `tatil-${ds[0]}` : ds.length === tripDays().length ? 'tatil-schedule' : `tatil-${ds.length}-days`; $('#sf', d).disabled = $('#sc', d).disabled = false;
+  });
+  $('#sf', d).onclick = () => sendFile(file, name);
   $('#sc', d).onclick = async () => { try { await navigator.clipboard.writeText(code); toast('نُسخ النص، جاهز للصق في واتساب'); } catch { toast('تعذّر النسخ من هذا المتصفح'); } };
+}
+
+/* ---------- تصدير PDF ---------- */
+const curSeg = () => `<div class="stack" id="pcw" style="gap:8px"><h3>عملة المبالغ</h3><div class="seg" id="pcur">${['TRY', 'SAR', 'USD'].map(k => `<button type="button" data-k="${k}" class="${k === S.ui.cur ? 'on' : ''}">${CUR[k]}</button>`).join('')}</div></div>`;
+const wireCur = (d, set) => $('#pcur', d).onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; $$('#pcur button', d).forEach(x => x.classList.toggle('on', x === b)); set(b.dataset.k); };
+async function makePdf(d, make, name) {
+  const b = $('#pg', d), old = b.innerHTML; b.disabled = true; b.textContent = 'جارٍ تجهيز الملف'; $('.err', d).textContent = '';
+  try {
+    const blob = await make(n => { b.textContent = `جارٍ تجهيز الملف، صفحة ${n}`; }); if (!d.isConnected) return; d.close();
+    const r = sheet('ملف PDF جاهز', `<p>الحجم ${num(Math.max(.1, blob.size / 1048576).toFixed(1))} ميغابايت.</p><button class="btn main" id="ps">${ico('share')}حفظ أو مشاركة</button>`);
+    $('#ps', r).onclick = () => sendFile(blob, name, 'pdf');
+  } catch (e) { console.error(e); b.disabled = false; b.innerHTML = old; $('.err', d).textContent = 'تعذّر تجهيز الملف. تجربة عدد أيام أقل قد تحل المشكلة.'; }
+}
+function pdfSheet() {
+  let mode = 'places', cur = S.ui.cur, days = [];
+  const d = sheet('تصدير الجدول PDF', `${dayPicker()}<div class="stack" style="gap:8px"><h3>المحتوى</h3><div class="mode">${[['places', 'الأيام والأماكن فقط', 'بدون تفاصيل أو إدخالات'], ['all', 'كل شيء', 'مع التقييم والملاحظات والصور والمصاريف'], ['noexp', 'كل شيء ما عدا المصاريف', 'مع التقييم والملاحظات والصور']].map(([k, a, b]) => `<button type="button" data-m="${k}"><strong>${a}</strong><br><span class="dim">${b}</span></button>`).join('')}</div></div>${curSeg()}<p class="err"></p><button class="btn main" id="pg">${ico('pdf')}تجهيز الملف</button>`);
+  const draw = () => { $$('.mode button', d).forEach(b => { const on = b.dataset.m === mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); $('#pcw', d).hidden = mode !== 'all'; $('#pcw', d).style.display = mode === 'all' ? '' : 'none'; }; draw();
+  $('.mode', d).onclick = e => { const b = e.target.closest('[data-m]'); if (b) { mode = b.dataset.m; draw(); } };
+  wireCur(d, k => cur = k); wireDays(d, tripDays(), x => { days = x; $('#pg', d).disabled = !x.length; });
+  $('#pg', d).onclick = () => makePdf(d, f => planPdf(days, mode, cur, f), days.length === 1 ? `tatil-${days[0]}` : 'tatil-plan');
+}
+function moneyPdfSheet() {
+  let cur = S.ui.cur; const d = sheet('تصدير المصاريف PDF', `<p>كل مصاريف الرحلة (${S.expenses.length}) بالتفصيل: الإجمالي، وحسب التصنيف، ثم كل يوم وكل مكان.</p>${curSeg()}<p class="err"></p><button class="btn main" id="pg">${ico('pdf')}تجهيز الملف</button>`);
+  wireCur(d, k => cur = k); $('#pg', d).onclick = () => makePdf(d, f => moneyPdf(cur, f), 'tatil-expenses');
 }
 function importSheet() {
   const d = sheet('استيراد', `<button class="btn main" id="if">${ico('down')}اختيار ملف</button><label>أو لصق نص<textarea id="it" dir="auto" style="min-height:190px" placeholder="اليوم 1 - إسطنبول&#10;Galata Kulesi | معلم | الرابط&#10;Mandabatmaz | كافيه | الرابط&#10;&#10;اليوم 2 - إسطنبول&#10;..."></textarea></label><p class="dim">إما قائمة بهذه الصيغة، والرابط فيها اختياري، أو نص يوم منسوخ من tatil.</p><p class="err"></p><button class="btn" id="ig">متابعة بالنص</button>`);
@@ -377,7 +416,7 @@ function settings() {
   const b = S.ui.lastBackup && new Date(S.ui.lastBackup), at = new Date(S.rates.at);
   view.innerHTML = `<header class="top"><div class="wrap"><h1>الإعدادات</h1></div></header><div class="wrap">
   ${st.persistent ? '' : '<div class="set"><p class="note">هذا المتصفح يمنع التخزين، لن تُحفظ الإدخالات بعد الإغلاق.</p></div>'}
-  <section class="set"><h2>المشاركة</h2><p class="dim">لمشاركة يوم واحد: زر المشاركة بجانب اليوم في الجدول.</p><button class="btn" data-a="shareall">${ico('share')}مشاركة الجدول كاملاً</button><button class="btn" data-a="import">${ico('down')}استيراد يوم أو جدول أو نسخة احتياطية</button></section>
+  <section class="set"><h2>المشاركة</h2><p class="dim">كل الأيام أو أيام محددة.</p><button class="btn" data-a="shareall">${ico('share')}مشاركة الجدول</button><button class="btn" data-a="import">${ico('down')}استيراد يوم أو جدول أو نسخة احتياطية</button></section>
   <section class="set"><h2>النسخة الاحتياطية</h2><p class="dim">كل شيء محفوظ على هذا الجهاز فقط، وحذف التطبيق يحذفه. النسخة تشمل المصاريف والصور والملاحظات. ${b ? `آخر نسخة: ${fullDate(iso(b))}.` : 'لم تُحفظ أي نسخة بعد.'}</p><button class="btn main" data-a="backup">حفظ نسخة احتياطية</button></section>
   <section class="set"><h2>التصنيفات</h2><div>${S.cats.map(c => `<button class="item" data-a="cat" data-c="${esc(c.id)}">${cover(c)}<span class="nm">${esc(c.name)}</span><span class="dim">${catUsed(c.id) || ''}</span></button>`).join('')}</div><button class="btn" data-a="newcat">${ico('plus')}تصنيف جديد</button></section>
   <section class="set"><h2>أسعار الصرف</h2><p class="dim">${rateLine()}. ${S.rates.manual ? 'سعر أدخلته يدوياً.' : `آخر تحديث: ${fullDate(iso(at))}.`}</p><form id="rf" class="stack"><div class="two"><label>الدولار بالليرة<input id="r1" inputmode="decimal" dir="ltr" value="${+S.rates.TRY.toFixed(4)}"></label><label>الدولار بالريال<input id="r2" inputmode="decimal" dir="ltr" value="${+S.rates.SAR.toFixed(4)}"></label></div><p class="err"></p><div class="btns"><button class="btn">تثبيت سعري</button><button type="button" class="btn" data-a="rates">تحديث من الإنترنت</button></div></form></section>
@@ -411,8 +450,10 @@ view.onclick = async e => {
     case 'move': return moveSheet(place(id));
     case 'add': return placeForm(null, date);
     case 'day': return daySheet(date);
-    case 'shareday': return placesOn(date).length ? shareSheet([date], `مشاركة اليوم ${dayNo(date)}`) : toast('لا توجد أماكن في هذا اليوم لمشاركتها');
-    case 'shareall': return shareSheet(tripDays(), 'مشاركة الجدول كاملاً');
+    case 'shareday': return shareSheet([date]);
+    case 'pdf': return pdfSheet();
+    case 'moneypdf': return moneyPdfSheet();
+    case 'shareall': return shareSheet(tripDays());
     case 'import': return importSheet();
     case 'wx': if (S.weather) return weatherSheet(); toast('جارٍ جلب الطقس', 0, 0, 0); try { await updateWeather({ mode: 'gps' }, true); toastEl.classList.remove('on'); } catch (x) { toastEl.classList.remove('on'); weatherSheet(wxError(x)); } return;
     case 'addexp': return expenseForm(null, null);

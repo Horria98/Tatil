@@ -22,7 +22,7 @@ export async function buildSchedule(dates, withCovers) {
     }
     days.push({ date, title: S.days[date]?.title || '', places });
   }
-  return { app: 'tatil', type: 'schedule', v: 1, trip: S.trip, cats: S.cats.filter(c => used.has(c.id)), days };
+  return { app: 'tatil', type: 'schedule', v: 1, trip: { start: dates[0], end: dates.at(-1) }, cats: S.cats.filter(c => used.has(c.id)), days };
 }
 export const toCode = o => { const b = new TextEncoder().encode(JSON.stringify(o)); let s = ''; b.forEach(x => s += String.fromCharCode(x)); return 'TATIL1:' + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 
