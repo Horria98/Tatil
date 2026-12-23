@@ -38,6 +38,7 @@ let n = 0; const ok = (c, m) => { assert(c, m); n++; console.log('ok  ' + m); },
   await add(A, D1, 'Hagia Sophia', 'landmark', 'https://maps.app.goo.gl/abc'); await add(A, D1, 'Karaköy Lokantası', 'food'); await add(A, D1, 'Mandabatmaz', 'cafe'); await add(A, D2, 'Topkapı Sarayı', 'museum'); await add(A, D2, 'Pera Palace Hotel', 'hotel');
   await A.waitForSelector(`#d${D1} .row img[src^=blob]`); ok(await A.$$eval('.row img', x => x.length) === 1, 'صورة تلقائية للمعلم المطابق فقط');
   eq(await A.getAttribute('.row a', 'href'), 'https://maps.app.goo.gl/abc', 'رابط قوقل ماب');
+  const pin = n => A.$eval(`.row:has-text("${n}") a`, e => getComputedStyle(e).color), dim = await A.$eval('.grip', e => getComputedStyle(e).color); ok(await pin('Karaköy') === dim && await pin('Hagia') !== dim, 'الدبوس رمادي للمكان بدون رابط فقط'); if (process.env.SHOTS) await A.locator(`#d${D1}`).screenshot({ path: `${out}/pins.png` });
 
   const box = async sel => { const r = await A.locator(sel).boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
   await A.locator(`#d${D1}`).scrollIntoViewIfNeeded(); await A.evaluate(() => scrollTo(0, 260)); await A.waitForTimeout(200);
