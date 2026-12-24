@@ -225,7 +225,7 @@ const inFilter = e => !fMoney || (fMoney === '-' ? !e.placeId : expenseCat(e) ==
 function moneyView() {
   const c = S.ui.cur, list = S.expenses.filter(inFilter), dates = [...new Set(list.map(e => e.date))].sort((a, b) => a === PRE ? -1 : b === PRE ? 1 : a < b ? -1 : 1);
   const label = fMoney === '-' ? 'مصاريف بدون مكان' : fMoney ? `مصاريف: ${esc(cat(fMoney).name)}` : `إجمالي مصاريف رحلة ${esc(tripName(S.trip))}`;
-  view.innerHTML = `<header class="sum"><div class="wrap">${S.expenses.length ? `<button class="btn exp" data-a="moneypdf">${ico('pdf')}تصدير PDF</button>` : ''}<p>${label}</p><div class="big">${money(total(list), c)}</div><p>${rateLine(S.rates, S.trip.cur)}</p></div></header>
+  view.innerHTML = `<header class="sum"><div class="wrap"><p>${label}</p><div class="big">${money(total(list), c)}</div><p>${rateLine(S.rates, S.trip.cur)}</p><div class="tools"><button class="btn" data-a="conv">${ico('swap')}تحويل سعر</button>${S.expenses.length ? `<button class="btn" data-a="moneypdf">${ico('pdf')}تصدير PDF</button>` : ''}</div></div></header>
   <div class="bar"><div class="wrap"><div class="seg" style="margin-bottom:0">${curs().map(k => `<button data-cur="${k}" class="${k === c ? 'on' : ''}">${esc(curName(k))}</button>`).join('')}</div></div><div style="height:10px"></div>${filters(fMoney, `<button class="f ${fMoney === '-' ? 'on' : ''}" data-f="-">${ico('wallet')}بدون مكان</button>`)}</div>
   <div class="wrap">${dates.map(d => {
     const es = list.filter(e => e.date === d), groups = new Map(); es.forEach(e => { const k = e.placeId || e.id; groups.set(k, [...(groups.get(k) || []), e]); });
@@ -239,6 +239,22 @@ function moneyView() {
 }
 const orig = e => e.cur !== S.ui.cur ? `<span class="dim"> (${money(e.amount, e.cur)})</span>` : '';
 
+/* حاسبة سعر قبل الشراء: لا تسجل شيئاً، وتستخدم السعر المحفوظ في الإعدادات */
+function convertSheet() {
+  const home = f => f === 'SAR' ? curs().find(k => k !== 'SAR') : 'SAR'; let from = S.trip.cur, to = home(from);
+  const d = sheet('تحويل سعر', `<form class="stack"><label>السعر<input id="va" inputmode="decimal" autocomplete="off" enterkeyhint="done" dir="ltr" style="text-align:right;font-size:28px;font-weight:600;min-height:62px" placeholder="0"></label><div class="seg" id="vf" role="group" aria-label="عملة السعر"></div></form>
+    <div class="res"><p id="vl"></p><output id="vr" for="va"></output></div><div class="stack" style="gap:8px"><h3>النتيجة بـ</h3><div class="seg" id="vt"></div></div>
+    <p class="dim">${rateLine(S.rates, S.trip.cur)}. ${S.rates.manual ? 'سعر أدخلته يدوياً.' : `آخر تحديث: ${fullDate(iso(new Date(S.rates.at)))}.`}</p>
+    <div class="btns"><button class="btn main" id="vn">قيمة أخرى</button><button class="btn" id="vx">خروج</button></div>`);
+  const inp = $('#va', d), btns = (l, on) => l.map(k => `<button type="button" data-k="${k}" class="${k === on ? 'on' : ''}" aria-pressed="${k === on}">${esc(curName(k))}</button>`).join('');
+  const calc = () => { const n = parseAmount(inp.value, from), good = Number.isFinite(n); $('#vl', d).innerHTML = good ? `${money(n, from)} تساوي` : inp.value.trim() ? 'السعر غير صحيح' : 'النتيجة'; $('#vr', d).innerHTML = money(good ? convert(n, from, to, S.rates) : 0, to); };
+  const draw = () => { $('#vf', d).innerHTML = btns(curs(), from); $('#vt', d).innerHTML = btns(curs().filter(k => k !== from), to); calc(); };
+  $('#vf', d).onclick = e => { const b = e.target.closest('[data-k]'); if (b && b.dataset.k !== from) { from = b.dataset.k; to = home(from); draw(); } };
+  $('#vt', d).onclick = e => { const b = e.target.closest('[data-k]'); if (b) { to = b.dataset.k; draw(); } };
+  inp.oninput = calc; $('form', d).onsubmit = e => { e.preventDefault(); inp.blur(); };
+  $('#vn', d).onclick = () => { inp.value = ''; calc(); inp.focus(); }; $('#vx', d).onclick = () => d.close();
+  draw(); inp.focus();
+}
 function expenseForm(e, pid) {
   const isNew = !e, p = place(e ? e.placeId : pid); e ||= { amount: '', cur: S.trip.cur, title: '', date: p ? p.date : defaultDay(), cat: null };
   const d = sheet(isNew ? 'مصروف جديد' : 'تعديل المصروف', `<form class="stack">${p ? `<p class="dim nm">${esc(p.name)}</p>` : ''}
@@ -535,6 +551,7 @@ view.onclick = async e => {
       if (!await ask('حذف الرحلة؟', `تُحذف رحلة <strong>${esc(tripName(S.trip))}</strong> بكل ما فيها: ${S.places.length} من الأماكن و${S.expenses.length} من المصاريف مع الصور والملاحظات. لا يمكن التراجع. بقية الرحلات لا تتغير.`, 'حذف الرحلة')) return;
       await st.deleteTrip(X.active); urls.clear(); tab = 'plan'; fPlan = fMoney = ''; render(false); scrollTo(0, 0); toast('حُذفت الرحلة'); return background();
     }
+    case 'conv': return convertSheet();
     case 'moneypdf': return moneyPdfSheet();
     case 'shareall': return shareSheet(tripDays());
     case 'import': return importSheet();
