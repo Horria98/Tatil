@@ -1,11 +1,12 @@
 import * as st from './store.js';
 import { S, X, save, curs, tripName, cat, place, placesOn, placeExpenses, hasEntries, expenseCat, catUsed, getPhoto, putPhoto, dropPhotos } from './store.js';
-import { uid, esc, PRE, today, range, addDays, diffDays, weekday, dm, fullDate, parseAmount, num, money, rateLine, convert, mapUrl, readMapPaste, safeUrl, isDate, iso } from './util.js';
+import { uid, esc, PRE, today, range, addDays, diffDays, weekday, dm, fullDate, parseAmount, num, money, rateLine, convert, mapUrl, readMapPaste, safeUrl, isDate, iso, search } from './util.js';
 import { buildSchedule, toCode, readText, readList, looksLikeList, previewDay, applySchedule, buildBackup, readBackup, restoreBackup } from './share.js';
 import { refreshRates, wikiSearch, takeWiki, autoCovers, loadWeather, findCity } from './net.js';
 import { planPdf, moneyPdf } from './pdf.js';
 import { curName, countryName, topCountries, allCountries, CUR_OF } from './countries.js';
-import { ico, skyFor, CAT_ICONS, COLORS } from './art.js';
+import { ico, skyFor, COLORS } from './art.js';
+import { PICK } from './icons.js';
 
 const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)];
 const view = $('#view'), tabs = $('#tabs'), toastEl = $('#toast');
@@ -518,11 +519,23 @@ function settings() {
   });
 }
 function catForm(c) {
-  const isNew = !c, used = c ? catUsed(c.id) : 0; let color = c?.color || COLORS[4], icon = c?.icon || 'star';
-  const d = sheet(isNew ? 'تصنيف جديد' : 'تعديل التصنيف', `<form class="stack"><label>الاسم<input id="cn" maxlength="40" value="${esc(c?.name)}"></label><div class="lab">الأيقونة<div class="pickc" id="ci">${CAT_ICONS.map(i => `<button type="button" data-i="${i}" aria-label="${i}">${ico(i)}</button>`).join('')}</div></div><div class="lab">اللون<div class="pickc" id="cc">${COLORS.map((x, i) => `<button type="button" data-c="${x}" style="background:${x}" aria-label="لون ${i + 1}"></button>`).join('')}</div></div>
+  const isNew = !c, used = c ? catUsed(c.id) : 0; let color = c?.color || COLORS[11], icon = c?.icon || 'star', chosen = !isNew;
+  const colors = COLORS.includes(color) ? COLORS : [color, ...COLORS];
+  const d = sheet(isNew ? 'تصنيف جديد' : 'تعديل التصنيف', `<form class="stack"><div class="cprev"><div id="cv"></div><label>الاسم<input id="cn" maxlength="40" value="${esc(c?.name)}"></label></div>
+  <label>الأيقونة<input id="cq" type="search" enterkeyhint="search" autocomplete="off" placeholder="بحث: طيارة، شاطئ، صيدلية"></label><p class="dim" id="cm"></p><div class="pickc icons" id="ci"></div>
+  <div class="lab">اللون<div class="pickc colors" id="cc">${colors.map((x, i) => `<button type="button" data-c="${esc(x)}" style="background:${esc(x)}" aria-label="لون ${i + 1}"></button>`).join('')}</div></div>
   <p class="err"></p><button class="btn main">حفظ</button>${isNew ? '' : used ? `<p class="note">لا يمكن حذفه لأنه مستخدم في ${used} من الأماكن أو المصاريف. تعديل الاسم يظهر فيها كلها.</p>` : `<button type="button" class="btn red" id="cd">${ico('trash')}حذف التصنيف</button>`}</form>`);
-  const mark = () => { $$('#ci button', d).forEach(b => b.classList.toggle('on', b.dataset.i === icon)); $$('#cc button', d).forEach(b => b.classList.toggle('on', b.dataset.c === color)); }; mark();
-  d.addEventListener('click', e => { const b = e.target.closest('.pickc button'); if (!b) return; if (b.dataset.i) icon = b.dataset.i; if (b.dataset.c) color = b.dataset.c; mark(); });
+  const mark = () => { for (const [q, k, v] of [['#ci', 'i', icon], ['#cc', 'c', color]]) $$(q + ' button', d).forEach(b => { const on = b.dataset[k] === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); $('#cv', d).innerHTML = cover({ color, icon }); };
+  const list = () => {
+    const q = $('#cq', d).value.trim(), hit = q ? search(PICK, q) : [], show = hit.length ? hit.map(id => PICK.find(p => p[0] === id)) : PICK;
+    $('#cm', d).textContent = !q ? `${PICK.length} أيقونة` : hit.length ? `النتائج: ${hit.length}` : 'لا توجد أيقونة بهذا الاسم، هذه كل الأيقونات';
+    $('#ci', d).innerHTML = show.map(([id, k]) => `<button type="button" data-i="${id}" aria-label="${k.split(' ')[0]}">${ico(id)}</button>`).join(''); $('#ci', d).scrollTop = 0; mark();
+  };
+  list(); if (!isNew) { const b = $('#ci .on', d), box = $('#ci', d); if (b) box.scrollTop = b.offsetTop - box.offsetTop - 60; }
+  $('#cq', d).oninput = list; $('#cq', d).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } };
+  /* اقتراح أيقونة من اسم التصنيف، ما لم يختر المستخدم بنفسه */
+  $('#cn', d).oninput = e => { if (chosen) return; icon = search(PICK, e.target.value, true)[0] || 'star'; mark(); };
+  d.addEventListener('click', e => { const b = e.target.closest('.pickc button'); if (!b) return; if (b.dataset.i) { icon = b.dataset.i; chosen = true; } if (b.dataset.c) color = b.dataset.c; mark(); });
   $('form', d).onsubmit = async e => { e.preventDefault(); const name = $('#cn', d).value.trim(); if (!name) return $('.err', d).textContent = 'يلزم اسم للتصنيف'; if (S.cats.some(x => x !== c && x.name === name)) return $('.err', d).textContent = 'يوجد تصنيف بهذا الاسم'; if (isNew) S.cats.push({ id: uid(), name, color, icon, auto: false }); else Object.assign(c, { name, color, icon }); await save(); d.close(); render(); };
   const del = $('#cd', d); if (del) del.onclick = async () => { if (catUsed(c.id)) return; if (S.cats.length === 1) return $('.err', d).textContent = 'يلزم بقاء تصنيف واحد على الأقل'; S.cats = S.cats.filter(x => x !== c); if (fPlan === c.id) fPlan = ''; if (fMoney === c.id) fMoney = ''; await save(); d.close(); render(); toast('حُذف التصنيف'); };
 }

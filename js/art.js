@@ -1,3 +1,4 @@
+import { LUCIDE } from './icons.js';
 const P = {
   food: '<path d="M7 3v7a2.5 2.5 0 0 0 5 0V3M9.5 3v18M17 21v-7M17 14c-2 0-3-2-3-5.5S15.3 3 17 3z"/>',
   cafe: '<path d="M4 9h12v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10.500h1.500a2.7 2.7 0 0 1 0 5.500H16M8 3c-1 1.3 1 2 0 3.500M12 3c-1 1.3 1 2 0 3.5"/>',
@@ -28,9 +29,9 @@ const P = {
   edit: '<path d="m4 20 1-4L16 5l3 3L8 19z"/>', trash: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', move: '<path d="M8 4v16M4.5 16.5 8 20l3.5-3.500M16 20V4M12.5 7.5 16 4l3.5 3.5"/>',
   camera: '<path d="M4 8h4l1.5-2.500h5L16 8h4v11H4z"/><circle cx="12" cy="13" r="3.3"/>', down: '<path d="M12 4v11M8 11.500l4 4 4-4M5 20h14"/>', swap: '<path d="M4 8.5h15M15 4.5l4 4-4 4M20 15.5H5M9 11.5l-4 4 4 4"/>', chev: '<path d="m7 10 5 5 5-5"/>', pdf: '<path d="M6 3h8l5 5v13H6zM14 3v5h5M9 12.5h7M9 16.5h7"/>', copy: '<path d="M9 9h11v11H9zM15 9V4H4v11h5"/>',
 };
-export const CAT_ICONS = ['food', 'cafe', 'hotel', 'museum', 'landmark', 'nature', 'shop', 'star', 'car', 'ferry', 'ticket', 'heart'];
-export const COLORS = ['#c23b27', '#8a5434', '#234fa8', '#6c4a9c', '#0b7f88', '#3a7a48', '#b2356b', '#53636f'];
-export const ico = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n] || P.star}</svg>`;
+export const COLORS = ['#c23b27', '#a61e2e', '#8f1d3f', '#b2356b', '#c02a8f', '#8e3a9d', '#6c4a9c', '#4b3fa0', '#234fa8', '#14357d', '#1c6fb5', '#0b7f88', '#0a6b5e', '#1f7a4d', '#3a7a48', '#56702a', '#7a6a12', '#96610a', '#b0520c', '#8a5434', '#5f3b28', '#53636f', '#37424d', '#1b1f24'];
+const draw = n => Object.hasOwn(P, n) ? P[n] : Object.hasOwn(LUCIDE, n) ? LUCIDE[n] : P.star;
+export const ico = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${draw(n)}</svg>`;
 
 const skyline = `<svg class="sky" viewBox="0 0 800 240" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
 <defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#14357d"/><stop offset="1" stop-color="#2f7fae"/></linearGradient>

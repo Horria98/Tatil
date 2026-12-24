@@ -1,5 +1,5 @@
 import { S, cat, placesOn, hasEntries, getPhoto, putPhoto, setDate, removePlace, dropPhotos, putTrips, blank, X, loadTrip, save, ratesFor } from './store.js';
-import { isDate, safeUrl, norm, uid, PRE, addDays, readMapPaste } from './util.js';
+import { isDate, safeUrl, norm, key, uid, PRE, addDays, readMapPaste } from './util.js';
 import { CUR_OF } from './countries.js';
 
 const toData = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); });
@@ -28,8 +28,7 @@ export async function buildSchedule(dates, withCovers) {
 export const toCode = o => { const b = new TextEncoder().encode(JSON.stringify(o)); let s = ''; b.forEach(x => s += String.fromCharCode(x)); return 'TATIL1:' + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 
 /* ---------- قائمة مكتوبة: «اليوم 1 - إسطنبول» ثم «الاسم | التصنيف | الرابط» ---------- */
-const ALIAS = { food: 'مطاعم restaurant restoran food', cafe: 'كافيهات كافي كوفي مقهى مقاهي قهوة cafe coffee kafe', hotel: 'فنادق اوتيل hotel otel', museum: 'متاحف museum müze', landmark: 'معالم مسجد جامع landmark', nature: 'حديقة منتزه nature park', shop: 'مول سوق shopping mall', other: 'اخرى other' };
-const key = s => norm(s).replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/^ال(?=.{3})/, '');
+const ALIAS = { airport: 'مطار مطارات airport', food: 'مطاعم restaurant restoran food', cafe: 'كافيهات كافي كوفي مقهى مقاهي قهوة cafe coffee kafe', hotel: 'فنادق اوتيل hotel otel', museum: 'متاحف museum müze', landmark: 'معالم مسجد جامع landmark', nature: 'حديقة منتزه nature park', shop: 'مول سوق shopping mall', other: 'اخرى other' };
 function findCat(t) {
   const k = key(t); if (!k) return null;
   const own = S.cats.find(c => key(c.name) === k); if (own) return own.id;
@@ -166,6 +165,6 @@ function cleanState(s, has, at) {
     id: str(e.id, 60) || uid(), date: e.date, placeId: ids.has(e.placeId) ? e.placeId : null, title: str(e.title, 120), amount: e.amount, cur: e.cur, cat: str(e.cat, 60) || null }));
   const days = {}; for (const [d, v] of Object.entries(s.days || {})) if (isDate(d)) days[d] = { title: str(v?.title, 60) };
   const r = s.rates || {};
-  return { ...b, trip: { start: s.trip.start, end: s.trip.end, country, cur, name: str(s.trip.name, 40) }, days, cats: s.cats.map(cleanCat), places, expenses,
+  return { ...b, air: !!s.air, trip: { start: s.trip.start, end: s.trip.end, country, cur, name: str(s.trip.name, 40) }, days, cats: s.cats.map(cleanCat), places, expenses,
     rates: r[cur] > 0 && r.SAR > 0 ? { [cur]: +r[cur], SAR: +r.SAR, USD: 1, at: str(r.at, 40), manual: !!r.manual } : ratesFor(cur), ui: { cur: okCur(s.ui?.cur) ? s.ui.cur : cur, lastBackup: str(at, 40) } };
 }

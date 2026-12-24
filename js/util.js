@@ -53,3 +53,14 @@ export function readMapPaste(text) {
   return { url: safeUrl(m[0]), name: name.slice(0, 120) };
 }
 export const norm = s => String(s).toLowerCase().replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/* توحيد الكلمة العربية للمقارنة: الهمزات والتاء المربوطة وأل التعريف */
+export const key = s => norm(s).replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/^ال(?=.{3})/, '');
+const pairs = w => { const o = []; for (let i = 0; i < w.length - 1; i++) o.push(w.slice(i, i + 2)); return o; };
+const alike = (a, b) => { const x = pairs(a), y = pairs(b); return x.length && y.length ? 2 * x.filter(p => y.includes(p)).length / (x.length + y.length) : 0; };
+/* بحث في [id, كلمات]: المطابق أولاً، وإن لم يوجد فالأقرب شكلاً. exact: بدون الأقرب */
+export function search(list, q, exact) {
+  const ws = String(q).trim().split(/\s+/).map(key).filter(w => w.length > 1); if (!ws.length) return [];
+  const score = f => list.map(([id, k]) => { const ks = `${k} ${id.replace(/-/g, ' ')}`.split(' ').map(key); return [id, Math.max(...ws.map(w => Math.max(...ks.map((x, i) => f(w, x) - i / 100))))]; }).filter(x => x[1] > .3).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  const hit = score((w, x) => x === w ? 3 : x.startsWith(w) ? 2 : w.length > 2 && x.includes(w) ? 1 : x.length > 2 && w.startsWith(x) ? .9 : 0);
+  return hit.length || exact ? hit : score((w, x) => { const a = alike(w, x); return a >= .4 ? a : 0; }).slice(0, 12);
+}

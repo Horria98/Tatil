@@ -1,10 +1,11 @@
-import { uid } from './util.js';
+import { uid, key } from './util.js';
 import { CUR_OF, RATES0, countryName } from './countries.js';
 
 export const DEFAULT_CATS = [
   { id: 'food', name: 'مطعم', color: '#c23b27', icon: 'food', auto: false },
   { id: 'cafe', name: 'كافيه', color: '#8a5434', icon: 'cafe', auto: false },
   { id: 'hotel', name: 'فندق', color: '#234fa8', icon: 'hotel', auto: false },
+  { id: 'airport', name: 'المطار', color: '#1c6fb5', icon: 'plane', auto: false },
   { id: 'museum', name: 'متحف', color: '#6c4a9c', icon: 'museum', auto: true },
   { id: 'landmark', name: 'معلم', color: '#0b7f88', icon: 'landmark', auto: true },
   { id: 'nature', name: 'طبيعة', color: '#3a7a48', icon: 'nature', auto: true },
@@ -14,13 +15,18 @@ export const DEFAULT_CATS = [
 /* العملة المحلية للرحلة، ثم الريال والدولار دائماً */
 export const ratesFor = cur => ({ USD: 1, SAR: 3.75, [cur]: RATES0[cur], at: '2026-12-22T00:00:00Z', manual: false });
 export const blank = (cur = 'TRY') => ({
-  v: 1, trip: null, days: {}, cats: structuredClone(DEFAULT_CATS), places: [], expenses: [],
+  v: 1, air: true, trip: null, days: {}, cats: structuredClone(DEFAULT_CATS), places: [], expenses: [],
   rates: ratesFor(cur), ui: { cur, lastBackup: null },
 });
 export const curs = () => [...new Set([S.trip.cur, 'SAR', 'USD'])];
 /* الرحلات المحفوظة قبل تعدد الرحلات كانت كلها لتركيا */
 const upgrade = s => {
   if (s.trip && !CUR_OF[s.trip.country]) Object.assign(s.trip, { country: 'TR', cur: 'TRY' });
+  /* تصنيف المطار يُضاف مرة واحدة للرحلات السابقة، ولا يرجع إن حُذف */
+  if (!s.air) {
+    s.air = true; const c = DEFAULT_CATS.find(x => x.id === 'airport');
+    if (Array.isArray(s.cats) && !s.cats.some(x => x.id === c.id || key(x.name) === key(c.name))) { const i = s.cats.findIndex(x => x.id === 'other'); s.cats.splice(i < 0 ? s.cats.length : i, 0, { ...c }); }
+  }
   const b = blank(s.trip?.cur); return { ...b, ...s, rates: { ...b.rates, ...s.rates }, ui: { ...b.ui, ...s.ui } };
 };
 export const tripName = t => t.name || countryName(t.country);
@@ -76,7 +82,7 @@ export async function switchTrip(id) {
 export async function createTrip({ name = '', country, start, end }) {
   if (X.active && !await save()) throw Error('save');
   const cur = CUR_OF[country], s = blank(cur), prev = X.active, old = S;
-  if (S.trip) { s.cats = clone(S.cats); if (S.weather) s.weather = S.weather; }
+  if (S.trip) { s.cats = clone(S.cats); s.air = S.air; if (S.weather) s.weather = S.weather; }
   s.trip = { name, country, cur, start, end }; S = s; X.active = uid();
   try { await write(); } catch (e) { X.trips = X.trips.filter(t => t.id !== X.active); X.active = prev; S = old; throw e; }
 }
@@ -117,7 +123,7 @@ export async function putTrips(list, photos, active) {
     const t = db.transaction(['kv', 'photos'], 'readwrite'), o = t.objectStore('kv'), p = t.objectStore('photos');
     stale.forEach(i => p.delete(i)); for (const [i, b] of photos) p.put(b, i); for (const { id, state } of list) o.put(state, 's:' + id); o.put(nx, 'index'); await done(t);
   } else { stale.forEach(i => mem.delete(i)); photos.forEach(([i, b]) => mem.set(i, b)); list.forEach(l => states.set(l.id, l.state)); }
-  const w = S.weather; X = nx; S = list.find(l => l.id === nx.active).state; if (w) S.weather = w;
+  const w = S.weather; X = nx; S = upgrade(list.find(l => l.id === nx.active).state); if (w) S.weather = w;
 }
 
 /* ---------- قراءات وتعديلات ---------- */
